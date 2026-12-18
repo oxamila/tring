@@ -1,6 +1,9 @@
 # gitleaks configuration — https://github.com/gitleaks/gitleaks
 # Default provider rules (API keys, tokens, private keys) plus project-specific rules
 # that catch machine-identifying paths which would leak a contributor's username.
+#
+# NOTE: gitleaks compiles rules with RE2, so lookaround ((?=...), (?!...)) is not
+# supported. Express exceptions with the allowlist instead.
 
 title = "tring"
 
@@ -22,16 +25,17 @@ tags = ["personal", "path"]
 [[rules]]
 id = "tring-ntfy-topic"
 description = "Hardcoded ntfy topic (anyone who knows it can read or spam the channel)"
-regex = '''ntfy:(?!my-|your-|<|example|test)[A-Za-z0-9_-]{8,}'''
+regex = '''ntfy:[A-Za-z0-9_-]{8,}'''
 tags = ["secret", "ntfy"]
 
 [allowlist]
-description = "Placeholders, documentation and this config"
+description = "Placeholders, documentation examples and this config"
 paths = [
   '''.gitleaks.toml''',
 ]
 regexes = [
-  '''C:\\\\Users\\\\<''',
+  '''C:\\Users\\<''',
   '''/home/<''',
   '''/Users/<''',
+  '''ntfy:(?:my|your|example|test)[A-Za-z0-9_-]*''',
 ]
