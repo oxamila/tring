@@ -14,7 +14,8 @@ Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`, which:
 3. Packages `tring-X.Y.Z-<target>.tar.gz` (or `.zip` on Windows) plus per-artifact checksums.
 4. In the release job (the only job with `contents: write`), merges the checksums into
    `SHA256SUMS.txt`, verifies every archive with `sha256sum --check`, then creates the GitHub
-   Release with generated notes and attaches all files.
+   Release with notes taken from the matching `CHANGELOG.md` section (falling back to
+   generated notes if the section is missing) and attaches all files.
 
 Dry run without publishing: **Actions → Release → Run workflow** on `main` builds every target and
 uploads the archives as workflow artifacts only.

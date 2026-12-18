@@ -115,6 +115,24 @@ jobs:
           rm SHA256SUMS-*.txt
           sha256sum --check --strict SHA256SUMS.txt
           echo "Contents to publish:" && ls -la
+      - name: Use CHANGELOG section as release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v ver="$VERSION" '
+            BEGIN { found=0 }
+            $0 ~ "^## \\[" ver "\\]" { found=1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if [ -s release-notes.md ]; then
+            echo "Using CHANGELOG.md notes for $VERSION:"
+            sed -n '1,5p' release-notes.md
+          else
+            echo "No CHANGELOG.md section for $VERSION; falling back to --generate-notes"
+            rm -f release-notes.md
+          fi
       - name: Create or update release
         shell: bash
         env:
@@ -122,11 +140,19 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          if [ -f release-notes.md ]; then
+            NOTES_ARGS=(--notes-file release-notes.md)
+          else
+            NOTES_ARGS=(--generate-notes)
+          fi
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
+            if [ -f release-notes.md ]; then
+              gh release edit "$TAG" --notes-file release-notes.md
+            fi
           else
             gh release create "$TAG" dist/* \
               --title "tring $TAG" \
-              --generate-notes \
+              "${NOTES_ARGS[@]}" \
               --verify-tag
           fi
