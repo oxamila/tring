@@ -33,7 +33,6 @@
   },
   "optionalDependencies": {
     "@tring/win32-x64": "0.1.0",
-    "@tring/win32-arm64": "0.1.0",
     "@tring/darwin-x64": "0.1.0",
     "@tring/darwin-arm64": "0.1.0",
     "@tring/linux-x64": "0.1.0",

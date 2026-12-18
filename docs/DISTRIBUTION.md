@@ -72,10 +72,10 @@ npm publish npm --access public                                  # tring
 `scripts/stage-npm.mjs` stamps the version from `npm/package.json`, sets `os`/`cpu` so npm filters
 by platform, and marks the binary executable on Unix. `npm/platforms/` is git-ignored.
 
-Current platform keys: `win32-x64`, `win32-arm64`, `darwin-x64`, `darwin-arm64`, `linux-x64`,
-`linux-arm64`. The release workflow does not (yet) publish to npm; do that from a machine with
-npm credentials after the GitHub Release exists. Never commit an npm token — use `npm login` or
-`NODE_AUTH_TOKEN` from a secret store outside the repository.
+Platform keys: `win32-x64`, `win32-arm64`, `darwin-x64`, `darwin-arm64`, `linux-x64`,
+`linux-arm64`. The release workflow currently builds the five targets above (everything except
+`win32-arm64`), so `npm/package.json` only lists those five in `optionalDependencies`; add
+`win32-arm64` there once that target is added to the release matrix.
 
 ## 3. Local installs
 
