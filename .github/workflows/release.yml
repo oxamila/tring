@@ -128,7 +128,7 @@ jobs:
           ' CHANGELOG.md > release-notes.md
           if [ -s release-notes.md ]; then
             echo "Using CHANGELOG.md notes for $VERSION:"
-            head -n 5 release-notes.md
+            sed -n '1,5p' release-notes.md
           else
             echo "No CHANGELOG.md section for $VERSION; falling back to --generate-notes"
             rm -f release-notes.md
