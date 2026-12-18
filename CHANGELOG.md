@@ -28,7 +28,7 @@ First public release.
   both with backups and idempotent merges.
 - `tring doctor`, `tring status [--json]`, `tring test`, `tring sounds`.
 - ESP32/NeoPixel firmware example for the USB-serial output.
-- npm/Bun launcher package (`npm/`) with per-platform packages (`@tring/<os>-<arch>`) and a staging
+- npm/Bun launcher package (`npm/`) with per-platform packages (`@oxamila/tring-<os>-<arch>`) and a staging
   script (`scripts/stage-npm.mjs`).
 - CI on Linux, Windows and macOS: secret scan, `rustfmt`, `clippy -D warnings`, release-mode tests;
   tag-driven release workflow producing archives and `SHA256SUMS.txt`.

@@ -24,5 +24,5 @@ updates:
         patterns: ["*"]
 
   # The npm wrapper (npm/package.json) has no third-party dependencies — only
-  # optionalDependencies on our own @tring/<platform> packages, which are not on
+  # optionalDependencies on our own @oxamila/tring-<platform> packages, which are not on
   # the registry yet. Re-enable the npm ecosystem here once they are published.
