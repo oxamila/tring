@@ -11,7 +11,7 @@ pnpm add -g tring     # or: pnpm dlx tring init
 ```
 
 The launcher picks the prebuilt binary for your OS/architecture from an optional
-platform package (`@tring/<os>-<arch>`) and executes it. No logic lives in the wrapper.
+platform package (`@oxamila/tring-<os>-<arch>`) and executes it. No logic lives in the wrapper.
 
 - Source, docs and configuration: https://github.com/oxamila/tring
 - Releases and checksums: https://github.com/oxamila/tring/releases

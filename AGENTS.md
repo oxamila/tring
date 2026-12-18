@@ -93,7 +93,7 @@ Also:
 | `src/watch.rs` | Process-table polling (`tring watch`) |
 | `tests/cli.rs` | End-to-end tests against the compiled binary |
 | `npm/` | Wrapper package (`bin/tring.js`) + `package.json` |
-| `scripts/stage-npm.mjs` | Stage a built binary as `@tring/<platform>` |
+| `scripts/stage-npm.mjs` | Stage a built binary as `@oxamila/tring-<platform>` |
 | `firmware/esp32_serial/` | ESP32 NeoPixel example for the `serial:` output |
 | `.github/` | CI, release workflow, templates, CODEOWNERS |
 | `docs/` | Distribution notes |

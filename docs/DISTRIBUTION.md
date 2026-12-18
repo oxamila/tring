@@ -41,7 +41,7 @@ Never move or re-push an existing tag; cut a new patch version instead.
 ## 2. npm / Bun wrapper — staged, published manually
 
 `npm/` is the launcher package (`tring`), and each platform gets its own tiny package
-`@tring/<os>-<arch>` carrying only the binary. The launcher has no logic of its own, so it cannot
+`@oxamila/tring-<os>-<arch>` carrying only the binary. The launcher has no logic of its own, so it cannot
 drift from the binary. `optionalDependencies` in `npm/package.json` let npm, pnpm and Bun install
 only the package matching the user's platform.
 
@@ -65,7 +65,7 @@ node scripts/stage-npm.mjs --target x86_64-unknown-linux-gnu     # -> npm/platfo
 # Host build: node scripts/stage-npm.mjs
 
 # Publish every platform package FIRST, then the wrapper:
-npm publish npm/platforms/<platform> --access public             # @tring/<platform>
+npm publish npm/platforms/<platform> --access public             # @oxamila/tring-<platform>
 npm publish npm --access public                                  # tring
 ```
 

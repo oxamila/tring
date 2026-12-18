@@ -8,12 +8,12 @@ const path = require("node:path");
 const fs = require("node:fs");
 
 const PKG_BY_PLATFORM = {
-  "win32-x64": "@tring/win32-x64",
-  "win32-arm64": "@tring/win32-arm64",
-  "darwin-x64": "@tring/darwin-x64",
-  "darwin-arm64": "@tring/darwin-arm64",
-  "linux-x64": "@tring/linux-x64",
-  "linux-arm64": "@tring/linux-arm64",
+  "win32-x64": "@oxamila/tring-win32-x64",
+  "win32-arm64": "@oxamila/tring-win32-arm64",
+  "darwin-x64": "@oxamila/tring-darwin-x64",
+  "darwin-arm64": "@oxamila/tring-darwin-arm64",
+  "linux-x64": "@oxamila/tring-linux-x64",
+  "linux-arm64": "@oxamila/tring-linux-arm64",
 };
 
 const key = `${process.platform}-${process.arch}`;

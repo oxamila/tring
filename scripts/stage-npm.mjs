@@ -6,10 +6,10 @@
 //   node scripts/stage-npm.mjs --out dist/npm  # default: npm/platforms
 //
 // Output layout (each directory is independently publishable with `npm publish <dir>`):
-//   npm/platforms/win32-x64/package.json   -> name: @tring/win32-x64, os: [win32], cpu: [x64]
+//   npm/platforms/win32-x64/package.json   -> name: @oxamila/tring-win32-x64, os: [win32], cpu: [x64]
 //   npm/platforms/win32-x64/bin/tring.exe
 //
-// Publishing order: all @tring/<platform> packages first, then npm/.
+// Publishing order: all @oxamila/tring-<platform> packages first, then npm/.
 // Works with node or bun; no dependencies.
 
 import fs from "node:fs";
@@ -73,11 +73,11 @@ if (t.os !== "win32") fs.chmodSync(dest, 0o755);
 fs.copyFileSync(path.join(root, "LICENSE"), path.join(pkgDir, "LICENSE"));
 fs.writeFileSync(
   path.join(pkgDir, "README.md"),
-  `# @tring/${key}\n\nPrebuilt \`tring\` binary for \`${key}\`. Install the launcher package instead:\n\n\`\`\`bash\nbun add -g tring\n# or: npm i -g tring\n\`\`\`\n\nSee https://github.com/oxamila/tring for documentation and the license (MIT).\n`,
+  `# @oxamila/tring-${key}\n\nPrebuilt \`tring\` binary for \`${key}\`. Install the launcher package instead:\n\n\`\`\`bash\nbun add -g tring\n# or: npm i -g tring\n\`\`\`\n\nSee https://github.com/oxamila/tring for documentation and the license (MIT).\n`,
 );
 
 const pkg = {
-  name: `@tring/${key}`,
+  name: `@oxamila/tring-${key}`,
   version,
   description: `Native tring binary for ${key}`,
   license: "MIT",
@@ -97,6 +97,6 @@ const pkg = {
 fs.writeFileSync(path.join(pkgDir, "package.json"), JSON.stringify(pkg, null, 2) + "\n");
 
 const kb = Math.round(fs.statSync(dest).size / 1024);
-console.log(`staged @tring/${key}@${version}`);
+console.log(`staged @oxamila/tring-${key}@${version}`);
 console.log(`  ${path.relative(root, dest)} (${kb} KB)`);
 console.log(`  publish: npm publish ${path.relative(root, pkgDir)} --access public`);
