@@ -1,0 +1,26 @@
+# Optional local guard rail. Run `pipx install pre-commit && pre-commit install` to enable.
+# Requires the gitleaks CLI on your PATH: https://github.com/gitleaks/gitleaks#installing
+repos:
+  - repo: local
+    hooks:
+      - id: gitleaks-staged
+        name: gitleaks (block secrets and personal paths)
+        entry: gitleaks git --pre-commit --staged --redact --config .gitleaks.toml
+        language: system
+        pass_filenames: false
+        stages: [pre-commit]
+
+      - id: cargo-fmt
+        name: cargo fmt --check
+        entry: cargo fmt --all -- --check
+        language: system
+        pass_filenames: false
+        types: [rust]
+        stages: [pre-commit]
+
+      - id: no-env-files
+        name: block .env and key material
+        entry: bash -c 'git diff --cached --name-only --diff-filter=ACM | grep -E "(^|/)(\\.env(\\..*)?|.*\\.(pem|key|p12|pfx|jks|keystore))$" | grep -v "\\.env\\.example$" && { echo "Refusing to commit env/key files"; exit 1; } || exit 0'
+        language: system
+        pass_filenames: false
+        stages: [pre-commit]

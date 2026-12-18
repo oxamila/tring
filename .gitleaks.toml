@@ -1,0 +1,37 @@
+# gitleaks configuration — https://github.com/gitleaks/gitleaks
+# Default provider rules (API keys, tokens, private keys) plus project-specific rules
+# that catch machine-identifying paths which would leak a contributor's username.
+
+title = "tring"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "personal-windows-home-path"
+description = "Windows user-profile path leaks a machine username"
+regex = '''[A-Za-z]:\\Users\\[A-Za-z0-9._-]+\\'''
+tags = ["personal", "path"]
+
+[[rules]]
+id = "personal-unix-home-path"
+description = "Unix home directory path leaks a username"
+regex = '''/(?:home|Users)/[A-Za-z0-9._-]+/'''
+tags = ["personal", "path"]
+
+[[rules]]
+id = "tring-ntfy-topic"
+description = "Hardcoded ntfy topic (anyone who knows it can read or spam the channel)"
+regex = '''ntfy:(?!my-|your-|<|example|test)[A-Za-z0-9_-]{8,}'''
+tags = ["secret", "ntfy"]
+
+[allowlist]
+description = "Placeholders, documentation and this config"
+paths = [
+  '''.gitleaks.toml''',
+]
+regexes = [
+  '''C:\\\\Users\\\\<''',
+  '''/home/<''',
+  '''/Users/<''',
+]

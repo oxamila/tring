@@ -1,0 +1,75 @@
+#!/usr/bin/env node
+// Thin launcher for the native tring binary. No logic, one process spawn.
+// Runs unchanged under Node (npx / npm i -g / pnpm / yarn) and Bun (bunx / bun add -g).
+"use strict";
+
+const { spawnSync } = require("node:child_process");
+const path = require("node:path");
+const fs = require("node:fs");
+
+const PKG_BY_PLATFORM = {
+  "win32-x64": "@tring/win32-x64",
+  "win32-arm64": "@tring/win32-arm64",
+  "darwin-x64": "@tring/darwin-x64",
+  "darwin-arm64": "@tring/darwin-arm64",
+  "linux-x64": "@tring/linux-x64",
+  "linux-arm64": "@tring/linux-arm64",
+};
+
+const key = `${process.platform}-${process.arch}`;
+const pkg = PKG_BY_PLATFORM[key];
+const exe = process.platform === "win32" ? "tring.exe" : "tring";
+const isBun = Boolean(process.versions.bun);
+
+function resolveBinary(name) {
+  // 1) Direct subpath. Platform packages ship without an "exports" map, so this works in
+  //    Node and Bun alike.
+  try {
+    return require.resolve(`${name}/bin/${exe}`);
+  } catch {}
+  // 2) Via package.json: handles loaders that only honor an "." export or resolve differently.
+  try {
+    return path.join(path.dirname(require.resolve(`${name}/package.json`)), "bin", exe);
+  } catch {}
+  // 3) Manual walk up from this file. Covers layouts where the platform package sits as a
+  //    sibling in the global node_modules (Bun global installs, pnpm virtual store hoisting).
+  let dir = __dirname;
+  for (let i = 0; i < 10; i++) {
+    const candidate = path.join(dir, "node_modules", ...name.split("/"), "bin", exe);
+    if (fs.existsSync(candidate)) return candidate;
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return null;
+}
+
+if (!pkg) {
+  console.error(
+    `tring: unsupported platform ${key}.\n` +
+      `Build from source instead: cargo build --release --features http,serial`
+  );
+  process.exit(1);
+}
+
+const binary = resolveBinary(pkg);
+if (!binary) {
+  console.error(
+    `tring: the ${pkg} package is missing for ${key}.\n` +
+      (isBun
+        ? `Bun installs optional dependencies by default; if you used --no-optional, reinstall:\n  bun add -g tring`
+        : `This usually means optional dependencies were skipped. Reinstall:\n  npm i -g tring --include=optional`) +
+      `\nIf the problem persists, your platform/arch may not have a prebuilt binary yet.`
+  );
+  process.exit(1);
+}
+
+const result = spawnSync(binary, process.argv.slice(2), { stdio: "inherit" });
+if (result.error) {
+  console.error(`tring: failed to launch ${binary}: ${result.error.message}`);
+  process.exit(1);
+}
+if (result.signal) {
+  process.exit(1);
+}
+process.exit(result.status === null ? 1 : result.status);

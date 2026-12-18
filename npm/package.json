@@ -1,0 +1,42 @@
+{
+  "name": "tring",
+  "version": "0.1.0",
+  "description": "Tiny status indicator for any coding agent: sound, notifications, phone push, webhooks and serial/USB signals.",
+  "license": "MIT",
+  "author": "oxamila",
+  "homepage": "https://github.com/oxamila/tring",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/oxamila/tring.git"
+  },
+  "bugs": {
+    "url": "https://github.com/oxamila/tring/issues"
+  },
+  "keywords": [
+    "coding-agents",
+    "claude-code",
+    "codex",
+    "opencode",
+    "notifications",
+    "ntfy",
+    "esp32",
+    "cli"
+  ],
+  "bin": {
+    "tring": "bin/tring.js"
+  },
+  "files": [
+    "bin/"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {
+    "@tring/win32-x64": "0.1.0",
+    "@tring/win32-arm64": "0.1.0",
+    "@tring/darwin-x64": "0.1.0",
+    "@tring/darwin-arm64": "0.1.0",
+    "@tring/linux-x64": "0.1.0",
+    "@tring/linux-arm64": "0.1.0"
+  }
+}

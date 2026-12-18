@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+// Stage a release binary as the npm platform package for the host (or --target <rust-triple>).
+//
+//   node scripts/stage-npm.mjs                 # uses target/release/tring[.exe]
+//   node scripts/stage-npm.mjs --target x86_64-unknown-linux-gnu
+//   node scripts/stage-npm.mjs --out dist/npm  # default: npm/platforms
+//
+// Output layout (each directory is independently publishable with `npm publish <dir>`):
+//   npm/platforms/win32-x64/package.json   -> name: @tring/win32-x64, os: [win32], cpu: [x64]
+//   npm/platforms/win32-x64/bin/tring.exe
+//
+// Publishing order: all @tring/<platform> packages first, then npm/.
+// Works with node or bun; no dependencies.
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+const TARGETS = {
+  "win32-x64": { triple: "x86_64-pc-windows-msvc", os: "win32", cpu: "x64", exe: "tring.exe" },
+  "win32-arm64": { triple: "aarch64-pc-windows-msvc", os: "win32", cpu: "arm64", exe: "tring.exe" },
+  "darwin-x64": { triple: "x86_64-apple-darwin", os: "darwin", cpu: "x64", exe: "tring" },
+  "darwin-arm64": { triple: "aarch64-apple-darwin", os: "darwin", cpu: "arm64", exe: "tring" },
+  "linux-x64": { triple: "x86_64-unknown-linux-gnu", os: "linux", cpu: "x64", exe: "tring" },
+  "linux-arm64": { triple: "aarch64-unknown-linux-gnu", os: "linux", cpu: "arm64", exe: "tring" },
+};
+
+const args = process.argv.slice(2);
+const opt = (name, fallback) => {
+  const i = args.indexOf(name);
+  return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
+};
+
+const hostKey = `${process.platform}-${process.arch}`;
+const targetTriple = opt("--target", null);
+let key;
+if (targetTriple) {
+  key = Object.keys(TARGETS).find((k) => TARGETS[k].triple === targetTriple || k === targetTriple);
+  if (!key) {
+    console.error(`Unknown --target ${targetTriple}. Known: ${Object.values(TARGETS).map((t) => t.triple).join(", ")}`);
+    process.exit(1);
+  }
+} else {
+  key = hostKey;
+  if (!TARGETS[key]) {
+    console.error(`No npm platform mapping for host ${key}.`);
+    process.exit(1);
+  }
+}
+
+const t = TARGETS[key];
+const version = JSON.parse(fs.readFileSync(path.join(root, "npm", "package.json"), "utf8")).version;
+const built = path.join(root, "target", t.triple, "release", t.exe);
+const builtFallback = path.join(root, "target", "release", t.exe); // host build without --target
+const src = fs.existsSync(built) ? built : builtFallback;
+if (!fs.existsSync(src)) {
+  console.error(`Missing binary. Build it first:\n  cargo build --release --features http,serial --target ${t.triple}`);
+  process.exit(1);
+}
+
+const outRoot = path.resolve(root, opt("--out", path.join("npm", "platforms")));
+const pkgDir = path.join(outRoot, key);
+const binDir = path.join(pkgDir, "bin");
+fs.mkdirSync(binDir, { recursive: true });
+
+const dest = path.join(binDir, t.exe);
+fs.copyFileSync(src, dest);
+if (t.os !== "win32") fs.chmodSync(dest, 0o755);
+
+const pkg = {
+  name: `@tring/${key}`,
+  version,
+  description: `Native tring binary for ${key}`,
+  license: "MIT",
+  os: [t.os],
+  cpu: [t.cpu],
+  files: ["bin/"],
+};
+fs.writeFileSync(path.join(pkgDir, "package.json"), JSON.stringify(pkg, null, 2) + "\n");
+
+const kb = Math.round(fs.statSync(dest).size / 1024);
+console.log(`staged @tring/${key}@${version}`);
+console.log(`  ${path.relative(root, dest)} (${kb} KB)`);
+console.log(`  publish: npm publish ${path.relative(root, pkgDir)}`);

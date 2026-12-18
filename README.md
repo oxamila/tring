@@ -1,0 +1,274 @@
+# tring
+
+[![CI](https://github.com/oxamila/tring/actions/workflows/ci.yml/badge.svg)](https://github.com/oxamila/tring/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/oxamila/tring?sort=semver)](https://github.com/oxamila/tring/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+**A tiny status indicator for any coding agent, on any OS.**
+
+Your agent calls `tring` when it starts, needs input, finishes or fails. tring turns that into a
+chime, a desktop notification, a phone push, a status file, a webhook, a shell command — or a line
+on a serial port so an ESP32 can light up an LED.
+
+One small static binary. No daemon. No runtime. No GUI. It starts in a few milliseconds, does its
+job, and exits.
+
+```text
+agent hook ──► tring event done ──► rules ──┬─► sound:chime.wav
+                                            ├─► notify:agent finished
+                                            ├─► ntfy:<topic>            (phone push)
+                                            ├─► file:status.json        (SD card / status page)
+                                            ├─► webhook:http://esp32.local/state
+                                            ├─► serial:auto:STATE:done  (USB → LED)
+                                            └─► exec:any command you like
+```
+
+## Why it is built this way
+
+- **Daemonless.** A hook is a short-lived process, so tring is too. State lives in small
+  per-session JSON files with a staleness TTL; aggregate state is computed on read. Nothing stays
+  resident when you are not coding.
+- **No audio or notification libraries.** Windows uses `winmm` (10 lines of FFI), macOS uses
+  `afplay`/`osascript`, Linux uses `pw-play`/`paplay`/`aplay` and `notify-send`. The core binary
+  stays well under 1 MB and builds without ALSA or cgo pain.
+- **Agent-neutral.** Use hooks where the agent has them, a process wrapper where it does not, or
+  `tring watch` where you do not want to configure anything. `tring run -- <any command>` works
+  with literally anything.
+- **Outputs are strings in a config file**, not compiled-in integrations. New hardware or service
+  = one new line, or `exec:` for everything else.
+
+## Install
+
+### From a release
+
+Download the archive for your OS and architecture from the
+[Releases page](https://github.com/oxamila/tring/releases), verify it against `SHA256SUMS.txt`, and
+put `tring` (or `tring.exe`) on your `PATH`:
+
+```bash
+# example: linux x64
+sha256sum --check --ignore-missing SHA256SUMS.txt
+tar -xzf tring-0.1.0-x86_64-unknown-linux-gnu.tar.gz
+sudo install -m 755 tring /usr/local/bin/tring
+```
+
+Archives: `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-apple-darwin`,
+`aarch64-apple-darwin`, `x86_64-pc-windows-msvc` (`.zip`).
+
+### From source
+
+Rust 1.75 or newer:
+
+```bash
+cargo install --git https://github.com/oxamila/tring --features http,serial
+# or, in a clone:
+cargo build --release --features http,serial
+```
+
+`http` adds `webhook:` and `ntfy:` outputs; `serial` adds the USB-serial output. Both are optional
+so a minimal build stays small (`--no-default-features` is the default build).
+
+### Package managers (npm, Bun, pnpm)
+
+The launcher package and per-platform binary packages live in [`npm/`](npm/) and are ready to
+publish; they are not yet on the npm registry. Once published, the same wrapper works with any of:
+
+| Runtime | Install | One-off |
+| --- | --- | --- |
+| npm | `npm i -g tring` | `npx tring init` |
+| Bun | `bun add -g tring` | `bunx tring init` |
+| pnpm | `pnpm add -g tring` | `pnpm dlx tring init` |
+
+Publishing and staging steps are in [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
+
+### Set up
+
+```bash
+tring init --apply              # writes config.toml + bundled chimes, prints next steps
+tring init claude --apply       # additionally patches ~/.claude/settings.json
+tring init opencode --apply     # installs the OpenCode V2 plugin
+tring test                      # fires a sample event; you should hear it
+tring doctor                    # checks config, sounds, state dir, enabled features
+tring watch --once              # shows which known agents are running right now
+```
+
+## Connect your agent
+
+| Agent | How | Command |
+| --- | --- | --- |
+| **Claude Code** | hooks (`UserPromptSubmit`, `Notification`, `Stop`) | `tring init claude --apply` |
+| **Codex CLI** | `notify = [...]` in `~/.codex/config.toml` | `tring init codex` |
+| **Aider** | `--notifications-command` | `tring init aider` |
+| **OpenCode (V2)** | server plugin via `ctx.event.subscribe` | `tring init opencode --apply` |
+| **Gemini CLI** | lifecycle hooks (schema varies by version) | `tring init gemini` |
+| **Cursor, Windsurf, Copilot, anything else** | wrapper, or `tring watch` with no config | `tring run --agent cursor -- <cmd>` / `tring watch` |
+
+`tring init` never replaces your agent configuration: it merges into `hooks` (Claude Code), keeps
+existing entries, writes a `.bak` backup first, and uses the absolute path of the binary so hooks
+work even with a minimal `PATH`. For any agent without hook support, the wrapper is the whole
+integration:
+
+```bash
+tring run --agent aider -- aider --message "fix the tests"
+```
+
+### OpenCode V2 plugin
+
+`tring init opencode --apply` writes `~/.config/opencode/plugins/tring/index.ts` (a plain
+`{ id, setup }` object, no imports from OpenCode packages) and appends that directory to `plugins`
+in `~/.config/opencode/opencode.jsonc`. If the JSONC file contains comments and cannot be parsed
+as JSON, tring leaves it untouched and prints the line to add. Event mapping:
+
+| OpenCode V2 event | tring state |
+| --- | --- |
+| `session.next.prompted`, `session.next.step.started`, `permission.replied`, `question.replied` | `working` |
+| `session.idle` | `done` |
+| `session.error` | `error` |
+| `permission.asked`, `question.asked` | `waiting` |
+
+The plugin launches the binary detached and never blocks the event loop. Repeated `working`
+signals inside `debounce_ms` are coalesced by tring.
+
+### `tring watch` — no integration at all
+
+```bash
+tring watch          # every 2 s; emits working when an agent process appears, done when it exits
+tring watch --once   # just print what is running
+```
+
+Polls the process table for `claude`, `codex`, `aider`, `gemini`, `cursor`, `windsurf`, `opencode`,
+`cline`, `crush`, `goose`, `amp`, `qwen`, `droid` and `copilot`. It cannot see individual turns
+(one long-lived process is "working" until it exits), which is why hooks are still better where
+they exist.
+
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `tring event <working\|waiting\|done\|error> --agent X [--session S] [--message M] [--duration-ms N]` | Report an event. The primitive everything else uses. |
+| `tring event ... --from-stdin` | Read the agent's hook JSON on stdin and take `session_id` from it (Claude Code style). |
+| `tring event ... --dry-run` | Print what each rule would do, execute nothing. Use this when debugging config. |
+| `tring run --agent X -- <command...>` | Wrap any process: emits `working`, then `done` or `error` with exit code and duration. Propagates the child's exit code. |
+| `tring watch [--interval-ms 2000] [--once]` | Poll the process table for known agents and report start/finish. |
+| `tring status [--json]` | Aggregate state plus per-session detail. |
+| `tring test` | Sample `done` event. |
+| `tring init [target] [--apply]` | Print or install integration snippets and configuration. |
+| `tring doctor` | Environment and config check. |
+| `tring sounds` | Re-extract bundled chimes. |
+
+## Configuration
+
+`tring` reads `$TRING_CONFIG`, else `%APPDATA%\tring\config.toml` on Windows, else
+`$XDG_CONFIG_HOME/tring/config.toml`, else `~/.config/tring/config.toml`.
+
+```toml
+[general]
+# Sessions silent for longer than this are ignored when folding aggregate state.
+stale_after_secs = 900
+# Repeated identical events for one session inside this window are recorded but not re-run.
+debounce_ms = 1500
+
+[[rule]]
+on = "done"                     # working | waiting | done | error | *
+do = [
+  "sound:{config}/sounds/done.wav",
+  "notify:{agent} finished in {duration_ms}ms",
+]
+
+[[rule]]
+on = "waiting"
+do = ["sound:{config}/sounds/waiting.wav", "ntfy:<my-agent-topic>"]
+
+[[rule]]
+on = "*"
+do = [
+  "serial:auto:STATE:{state}\n",
+  "file:{config}/status.json",
+  "webhook:http://192.168.1.50/state",
+]
+```
+
+Template variables in every value: `{agent}`, `{state}`, `{session}`, `{message}`, `{duration_ms}`,
+`{aggregate}`, `{config}`. `~` is expanded. Rules are additive; `on = "*"` fires for every state.
+
+### Outputs
+
+| Spec | What it does | Notes |
+| --- | --- | --- |
+| `sound:<path>` | Plays a file, blocking until it ends | Windows: **.wav only** (`winmm`). macOS: any `afplay` format. Linux: `pw-play`/`paplay`/`aplay`/`ffplay` — WAV is the safe choice everywhere. |
+| `notify:<text>` | Desktop notification, fire-and-forget | `osascript` (macOS), `notify-send` (Linux), WinRT toast via PowerShell (Windows). Windows may suppress toasts under Focus Assist. |
+| `file:<path>` | Writes aggregate status JSON (state, updated_at, event, sessions) | The SD-card story: point it at any mounted volume. Cheap, one-way, fine for a status page or a device that reads it later. |
+| `exec:<command>` | Runs a shell command with `TRING_*` env vars | The escape hatch: Telegram, Slack, Home Assistant, OBS, smart plugs, Stream Deck, anything. |
+| `osc:progress` | Terminal tab/taskbar progress via OSC `9;4` | Working = indeterminate, waiting = paused 100%, error = red 100%, done = cleared. Works in Windows Terminal, WezTerm, Ghostty. No-op unless stdout is a terminal. |
+| `osc:notify` | Terminal notification via OSC `777` | No-op unless stdout is a terminal. Use with `tring run` or `tring watch`. |
+| `webhook:<url>` | `POST` JSON event to any URL (`--features http`) | Payload: `{agent, session, state, message, duration_ms, ts, aggregate}`. 5 s timeout. |
+| `ntfy:<topic-or-url>` | Phone push via [ntfy](https://ntfy.sh) (`--features http`) | No account needed. `ntfy:<topic>` posts to `https://ntfy.sh/<topic>`; a full URL works for self-hosted. Treat the topic name like a password. |
+| `serial:<port\|auto>:<payload>` | Writes payload to a serial port at 115200 (`--features serial`) | `auto` picks the first USB serial device. Use `\n` for a newline. No custom USB protocol or driver. |
+
+Deliberately **not** supported: raw 802.11 tricks (use HTTP/MQTT over your LAN), USB mass-storage
+emulation in the core (firmware job), and blocking network calls on the agent's critical path.
+
+### State model
+
+Each event writes `sessions/<session>.json` under `%LOCALAPPDATA%\tring\state` (Windows) or
+`$XDG_STATE_HOME/tring` / `~/.local/state/tring`. Aggregate folding, most urgent first:
+
+```text
+any waiting → waiting      (needs you)
+else any working → working
+else any error → error
+else any done → done
+else idle
+```
+
+Sessions older than `stale_after_secs` drop out, so a killed agent cannot leave a stuck "working"
+light forever. `tring status --json` is machine-readable for a status bar, tmux, or a tiny web page.
+
+## Hardware: ESP32 over USB serial
+
+No custom protocol, no drivers. Flash
+[`firmware/esp32_serial/esp32_serial.ino`](firmware/esp32_serial/esp32_serial.ino), plug the board
+in, and add:
+
+```toml
+[[rule]]
+on = "*"
+do = ["serial:auto:STATE:{state}\n"]
+```
+
+The sketch reads `STATE:<name>` lines and drives a NeoPixel: blue pulse = working, amber blink =
+waiting, green = done, red = error, off = idle. Any board with a USB-serial bridge works, including
+a Pi Pico or a plain Arduino.
+
+## Security and privacy
+
+- **No telemetry, no analytics, no auto-updater, no hidden network calls.** The only outbound
+  request is an output you configured yourself (`webhook:`, `ntfy:`).
+- **`exec:` runs your own shell commands from your own config.** Event fields — including
+  `{message}`, which an agent can influence — are substituted into the command string, so do not
+  interpolate `{message}` into a shell command unless you control it.
+- **Secrets never belong in a git checkout.** `.env`, key material and local configs are
+  git-ignored; CI runs a [gitleaks](https://github.com/gitleaks/gitleaks) secret scan on every PR
+  and push (with custom rules for machine paths and real ntfy topics), and the repository has
+  secret scanning with push protection enabled.
+- **Least privilege in CI.** Workflows run with `contents: read` by default; only the release job
+  gets `contents: write`, and no workflow uses `pull_request_target` or runs PR code with secrets.
+- Please **redact config snippets and logs** before posting them in an issue. Report vulnerabilities
+  privately via [SECURITY.md](SECURITY.md).
+
+## Contributing
+
+Issues and pull requests from anyone are welcome. Only the maintainer
+([@oxamila](https://github.com/oxamila)) reviews and merges. Read
+[CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) (rules for AI coding agents) before
+opening a PR. Releases are cut from `v*` tags — see [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --all-targets --features http,serial -- -D warnings
+cargo test --release --features http,serial
+```
+
+## License
+
+[MIT](LICENSE) © oxamila. Changes are listed in [CHANGELOG.md](CHANGELOG.md).

@@ -1,0 +1,306 @@
+//! End-to-end tests: run the real binary against isolated config/state dirs.
+
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+fn sandbox(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("tring-test-{}-{}", std::process::id(), name));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("config")).unwrap();
+    dir
+}
+
+fn tring(dir: &Path) -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_tring"));
+    c.env("TRING_CONFIG_DIR", dir.join("config"));
+    c.env("TRING_STATE_DIR", dir.join("state"));
+    c
+}
+
+fn write_config(dir: &Path, body: &str) {
+    fs::write(dir.join("config").join("config.toml"), body).unwrap();
+}
+
+fn fwd(p: &Path) -> String {
+    p.to_string_lossy().replace('\\', "/")
+}
+
+fn stdout_of(out: &std::process::Output) -> String {
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+#[test]
+fn dry_run_plans_without_executing() {
+    let d = sandbox("dry");
+    let status = d.join("status.json");
+    write_config(
+        &d,
+        &format!(
+            "[[rule]]\non = \"done\"\ndo = [\"file:{}\", \"exec:echo {{agent}}={{state}}\"]\n",
+            fwd(&status)
+        ),
+    );
+    let out = tring(&d)
+        .args(["event", "done", "--agent", "claude", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let so = stdout_of(&out);
+    assert!(so.contains("would write status file"), "{so}");
+    assert!(so.contains("would exec: echo claude=done"), "{so}");
+    assert!(!status.exists(), "dry-run must not write files");
+}
+
+#[test]
+fn debounce_skips_repeated_state_but_not_new_state() {
+    let d = sandbox("debounce");
+    let status = d.join("status.json");
+    write_config(
+        &d,
+        &format!(
+            "[general]\ndebounce_ms = 60000\n\n[[rule]]\non = \"*\"\ndo = [\"file:{}\"]\n",
+            fwd(&status)
+        ),
+    );
+    // First done: fires.
+    let out = tring(&d)
+        .args(["event", "done", "--agent", "a", "--session", "s"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(status.exists(), "first event should run the rule");
+    fs::remove_file(&status).unwrap();
+    // Second done within the window: recorded, but rules are not re-run.
+    let out = tring(&d)
+        .args(["event", "done", "--agent", "a", "--session", "s"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(
+        !status.exists(),
+        "repeat inside debounce_ms must be suppressed"
+    );
+    // A different state always fires.
+    let out = tring(&d)
+        .args(["event", "error", "--agent", "a", "--session", "s"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(status.exists(), "state change must fire");
+    // A different session is independent.
+    fs::remove_file(&status).unwrap();
+    let out = tring(&d)
+        .args(["event", "error", "--agent", "a", "--session", "other"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(
+        status.exists(),
+        "other sessions are not debounced by this one"
+    );
+}
+
+#[test]
+fn from_stdin_reads_session_id() {
+    let d = sandbox("stdin");
+    write_config(&d, "[general]\n");
+    let mut child = tring(&d)
+        .args(["event", "done", "--agent", "claude", "--from-stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(br#"{"session_id":"abc123","hook_event_name":"Stop"}"#)
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let st = tring(&d).args(["status", "--json"]).output().unwrap();
+    let v: serde_json::Value = serde_json::from_str(&stdout_of(&st)).unwrap();
+    assert_eq!(v["sessions"][0]["session"], "abc123");
+    assert_eq!(v["state"], "done");
+}
+
+#[test]
+fn aggregate_prefers_waiting_over_done() {
+    let d = sandbox("agg");
+    write_config(&d, "[general]\n");
+    tring(&d)
+        .args(["event", "done", "--agent", "claude", "--session", "a"])
+        .output()
+        .unwrap();
+    tring(&d)
+        .args(["event", "waiting", "--agent", "codex", "--session", "b"])
+        .output()
+        .unwrap();
+    let st = tring(&d).args(["status", "--json"]).output().unwrap();
+    let v: serde_json::Value = serde_json::from_str(&stdout_of(&st)).unwrap();
+    assert_eq!(v["state"], "waiting");
+    // Once codex reports done, aggregate falls back to done (claude is also done).
+    tring(&d)
+        .args(["event", "done", "--agent", "codex", "--session", "b"])
+        .output()
+        .unwrap();
+    let st = tring(&d).args(["status", "--json"]).output().unwrap();
+    let v: serde_json::Value = serde_json::from_str(&stdout_of(&st)).unwrap();
+    assert_eq!(v["state"], "done");
+}
+
+#[test]
+fn wrapper_propagates_exit_code_and_reports_state() {
+    let d = sandbox("wrap");
+    write_config(&d, "[general]\n");
+    #[cfg(windows)]
+    let out = tring(&d)
+        .args(["run", "--agent", "t", "--", "cmd", "/C", "exit", "3"])
+        .output()
+        .unwrap();
+    #[cfg(unix)]
+    let out = tring(&d)
+        .args(["run", "--agent", "t", "--", "sh", "-c", "exit 3"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(3),
+        "wrapper must propagate the child's exit code"
+    );
+    let st = tring(&d).args(["status", "--json"]).output().unwrap();
+    let v: serde_json::Value = serde_json::from_str(&stdout_of(&st)).unwrap();
+    assert_eq!(v["state"], "error");
+    let s = &v["sessions"][0];
+    let sess = s["session"].as_str().unwrap();
+    assert!(sess.starts_with("t-run-"), "{sess}");
+    assert!(
+        sess["t-run-".len()..].chars().all(|c| c.is_ascii_digit()),
+        "{sess}"
+    );
+    assert_eq!(s["message"], "exited with 3");
+    assert!(s["duration_ms"].as_u64().is_some());
+}
+
+#[test]
+fn invalid_state_is_rejected() {
+    let d = sandbox("bad");
+    let out = tring(&d).args(["event", "nope"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown state"));
+}
+
+#[test]
+fn osc_output_dry_run_works_without_terminal() {
+    let d = sandbox("osc");
+    write_config(
+        &d,
+        "[[rule]]\non = \"waiting\"\ndo = [\"osc:progress\", \"osc:notify\"]\n",
+    );
+    let out = tring(&d)
+        .args(["event", "waiting", "--agent", "x", "--dry-run"])
+        .output()
+        .unwrap();
+    let so = stdout_of(&out);
+    assert!(so.contains("OSC sequence"), "{so}");
+}
+
+#[test]
+fn opencode_apply_installs_plugin_and_registers_it() {
+    let d = sandbox("oc");
+    let xdg = d.join("xdg");
+    fs::create_dir_all(xdg.join("opencode")).unwrap();
+    fs::write(
+        xdg.join("opencode").join("opencode.jsonc"),
+        "{\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"model\": \"keep-me\"\n}\n",
+    )
+    .unwrap();
+    let out = tring(&d)
+        .env("XDG_CONFIG_HOME", &xdg)
+        .args(["init", "opencode", "--apply"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let plugin = xdg
+        .join("opencode")
+        .join("plugins")
+        .join("tring")
+        .join("index.ts");
+    let src = fs::read_to_string(&plugin).unwrap();
+    assert!(src.contains("\"id\": \"tring\"") || src.contains("id: \"tring\""));
+    assert!(!src.contains("__TRING__"));
+    let cfg: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(xdg.join("opencode").join("opencode.jsonc")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        cfg["model"], "keep-me",
+        "unrelated config must be preserved"
+    );
+    let plugins = cfg["plugins"].as_array().unwrap();
+    assert!(plugins
+        .iter()
+        .any(|p| p.as_str().unwrap_or("").ends_with("plugins/tring")));
+    // Idempotent: running twice must not duplicate the entry.
+    let out = tring(&d)
+        .env("XDG_CONFIG_HOME", &xdg)
+        .args(["init", "opencode", "--apply"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let cfg: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(xdg.join("opencode").join("opencode.jsonc")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(cfg["plugins"].as_array().unwrap().len(), 1);
+    assert!(xdg.join("opencode").join("opencode.jsonc.bak").exists());
+}
+
+#[test]
+fn oc_plugin_source_is_valid_typescript_syntax() {
+    // Best-effort syntax check when bun is available (skipped otherwise).
+    let d = sandbox("ts");
+    let xdg = d.join("xdg");
+    fs::create_dir_all(xdg.join("opencode")).unwrap();
+    let out = tring(&d)
+        .env("XDG_CONFIG_HOME", &xdg)
+        .args(["init", "opencode", "--apply"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let plugin = xdg
+        .join("opencode")
+        .join("plugins")
+        .join("tring")
+        .join("index.ts");
+    if let Ok(bun) = which_bun() {
+        // `bun build --no-bundle` parses/transpiles the file and fails on syntax errors.
+        let built = Command::new(bun)
+            .args(["build", "--no-bundle", "--outdir"])
+            .arg(d.join("out"))
+            .arg(&plugin)
+            .output()
+            .unwrap();
+        assert!(
+            built.status.success(),
+            "plugin has TypeScript syntax errors:\n{}",
+            String::from_utf8_lossy(&built.stderr)
+        );
+    }
+}
+
+fn which_bun() -> Result<PathBuf, ()> {
+    let name = if cfg!(windows) { "bun.exe" } else { "bun" };
+    std::env::var_os("PATH")
+        .into_iter()
+        .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+        .map(|dir| dir.join(name))
+        .find(|p| p.exists())
+        .ok_or(())
+}

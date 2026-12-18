@@ -1,0 +1,406 @@
+mod config;
+mod event;
+mod init;
+mod output;
+mod paths;
+mod watch;
+
+use clap::{Parser, Subcommand};
+use std::io::Read;
+use std::process::{Command, Stdio};
+use std::time::Instant;
+
+use config::Config;
+use event::{Event, State};
+use output::Ctx;
+
+#[derive(Parser)]
+#[command(
+    name = "tring",
+    version,
+    about = "Tiny status indicator for any coding agent"
+)]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Report an agent event: tring event done --agent claude
+    Event {
+        /// working | waiting | done | error
+        state: String,
+        #[arg(long, default_value = "agent")]
+        agent: String,
+        /// Session id. Defaults to the agent name.
+        #[arg(long)]
+        session: Option<String>,
+        #[arg(long)]
+        message: Option<String>,
+        #[arg(long)]
+        duration_ms: Option<u64>,
+        /// Read the agent's hook JSON from stdin and take `session_id` from it.
+        #[arg(long)]
+        from_stdin: bool,
+        /// Print what would run without running it.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Wrap any command: emits working at start and done/error at exit.
+    Run {
+        #[arg(long, default_value = "agent")]
+        agent: String,
+        #[arg(long)]
+        session: Option<String>,
+        #[arg(long)]
+        dry_run: bool,
+        // On Unix, everything after `--` is the command; on Windows, `last = true` needs
+        // the `--` separator too, so document both.
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
+    },
+    /// Zero-config integration: poll for known agent processes and report start/finish.
+    Watch {
+        /// Poll interval in milliseconds (minimum 250).
+        #[arg(long, default_value_t = 2000)]
+        interval_ms: u64,
+        /// Print what is running now and exit.
+        #[arg(long)]
+        once: bool,
+    },
+    /// Show aggregate state and recent sessions.
+    Status {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Fire a sample `done` event to verify the setup.
+    Test {
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Print integration snippets, or `--apply` to write config/sounds and patch the agent.
+    Init {
+        /// claude | codex | aider | gemini | cursor | opencode
+        target: Option<String>,
+        /// Write config + bundled sounds, and patch the target's config file.
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Check config, sounds, state dir and platform tools.
+    Doctor,
+    /// Re-extract the bundled chime files into the config dir.
+    Sounds,
+}
+
+fn main() {
+    let cli = Cli::parse();
+    let code = match run(cli) {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("tring: {e}");
+            1
+        }
+    };
+    std::process::exit(code);
+}
+
+fn run(cli: Cli) -> Result<i32, String> {
+    match cli.cmd {
+        Cmd::Event {
+            state,
+            agent,
+            session,
+            message,
+            duration_ms,
+            from_stdin,
+            dry_run,
+        } => {
+            let st = State::parse(&state).ok_or_else(|| {
+                format!("unknown state `{state}` (use working|waiting|done|error)")
+            })?;
+            let mut session = session;
+            if from_stdin {
+                let mut buf = String::new();
+                let _ = std::io::stdin().read_to_string(&mut buf);
+                if session.is_none() {
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&buf) {
+                        if let Some(s) = v.get("session_id").and_then(|s| s.as_str()) {
+                            if !s.is_empty() {
+                                session = Some(s.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+            let mut ev = Event::new(agent, session.unwrap_or_default(), st);
+            if ev.session.is_empty() {
+                ev.session = ev.agent.clone();
+            }
+            ev.message = message;
+            ev.duration_ms = duration_ms;
+            emit(ev, dry_run, false)
+        }
+        Cmd::Watch { interval_ms, once } => {
+            if once {
+                let found = watch::scan();
+                if found.is_empty() {
+                    println!("no known agent processes running");
+                } else {
+                    for a in &found {
+                        println!("running: {a}");
+                    }
+                }
+                return Ok(0);
+            }
+            eprintln!(
+                "tring: watching for agent processes every {} ms (Ctrl+C to stop)",
+                interval_ms.max(250)
+            );
+            watch::run(interval_ms, false, |ev| {
+                if let Err(e) = emit(ev, false, true) {
+                    eprintln!("tring: {e}");
+                }
+            });
+            Ok(0)
+        }
+        Cmd::Run {
+            agent,
+            session,
+            dry_run,
+            command,
+        } => {
+            let (program, args) = command.split_first().ok_or("no command given")?;
+            let sid = session.unwrap_or_else(|| format!("{agent}-run-{}", std::process::id()));
+            if !dry_run {
+                let mut ev = Event::new(agent.clone(), sid.clone(), State::Working);
+                ev.message = Some(format!("{program} started"));
+                let _ = emit(ev, false, true);
+            }
+            let started = Instant::now();
+            let status = Command::new(program)
+                .args(args)
+                .stdin(Stdio::inherit())
+                .stdout(Stdio::inherit())
+                .stderr(Stdio::inherit())
+                .status();
+            let dur = started.elapsed().as_millis() as u64;
+            match status {
+                Ok(s) => {
+                    let ok = s.success();
+                    let code = s.code().unwrap_or(1);
+                    let mut ev =
+                        Event::new(agent, sid, if ok { State::Done } else { State::Error });
+                    ev.duration_ms = Some(dur);
+                    ev.message = Some(if ok {
+                        "finished".into()
+                    } else {
+                        format!("exited with {code}")
+                    });
+                    if let Err(e) = emit(ev, dry_run, true) {
+                        eprintln!("tring: {e}");
+                    }
+                    Ok(if ok { 0 } else { code })
+                }
+                Err(e) => {
+                    let mut ev = Event::new(agent, sid, State::Error);
+                    ev.duration_ms = Some(dur);
+                    ev.message = Some(format!("failed to start {program}: {e}"));
+                    let _ = emit(ev, dry_run, true);
+                    Err(format!("cannot run `{program}`: {e}"))
+                }
+            }
+        }
+        Cmd::Status { json } => {
+            let cfg = Config::load()?;
+            let agg = event::aggregate(cfg.general.stale_after_secs);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&agg).unwrap_or_default());
+            } else {
+                println!("aggregate: {}", agg.state);
+                if agg.sessions.is_empty() {
+                    println!("(no active sessions)");
+                }
+                for s in &agg.sessions {
+                    println!(
+                        "  {:<10} {:<12} {:<8} {:>4}s ago{}",
+                        s.event.agent,
+                        s.event.session,
+                        s.event.state.as_str(),
+                        s.age_secs,
+                        s.event
+                            .message
+                            .as_ref()
+                            .map(|m| format!("  — {m}"))
+                            .unwrap_or_default()
+                    );
+                }
+            }
+            Ok(0)
+        }
+        Cmd::Test { dry_run } => {
+            let mut ev = Event::new("tring".into(), "test".into(), State::Done);
+            ev.message = Some("test event".into());
+            emit(ev, dry_run, true)?;
+            println!("tring: test event dispatched — you should have heard/saw it");
+            Ok(0)
+        }
+        Cmd::Init { target, apply } => cmd_init(target, apply),
+        Cmd::Doctor => cmd_doctor(),
+        Cmd::Sounds => {
+            let notes = init::write_assets(false)?;
+            if notes.is_empty() {
+                println!(
+                    "bundled sounds already present in {}",
+                    paths::sounds_dir().display()
+                );
+            } else {
+                for n in notes {
+                    println!("{n}");
+                }
+            }
+            Ok(0)
+        }
+    }
+}
+
+fn cmd_init(target: Option<String>, apply: bool) -> Result<i32, String> {
+    if !apply {
+        match target {
+            Some(t) => println!("{}", init::print_snippet(&t)?),
+            None => {
+                println!(
+                    "tring init — pick a target, optionally with --apply:\n\n  \
+                     tring init --apply claude     write config + sounds, patch ~/.claude/settings.json\n  \
+                     tring init --apply opencode   write config + sounds, install the OpenCode V2 plugin\n  \
+                     tring init claude             print the snippet only\n  \
+                     tring init codex | aider | gemini | cursor\n\n\
+                     Outputs available in config.toml: sound, notify, file, exec, osc, webhook, ntfy, serial."
+                );
+            }
+        }
+        return Ok(0);
+    }
+    for n in init::write_assets(true)? {
+        println!("{n}");
+    }
+    match target.as_deref().map(|s| s.to_ascii_lowercase()) {
+        Some(t) if t == "claude" || t == "claude-code" => {
+            println!("{}", init::apply_claude()?);
+        }
+        Some(t) if t == "opencode" => {
+            println!("{}", init::apply_opencode()?);
+        }
+        Some(t) => {
+            println!("{}", init::print_snippet(&t)?);
+        }
+        None => {
+            println!("\nConfig + sounds are ready. Now pick an agent:\n");
+            println!("  tring init claude --apply");
+            println!("  tring init opencode --apply");
+            println!("  tring init codex");
+            println!("  tring init aider");
+            println!("  tring init cursor");
+            println!("\n  No hooks? Run `tring watch` — it polls for known agent processes.");
+        }
+    }
+    Ok(0)
+}
+
+fn cmd_doctor() -> Result<i32, String> {
+    let cfg_path = paths::config_file();
+    let cfg = Config::load();
+    println!("tring {}", env!("CARGO_PKG_VERSION"));
+    println!(
+        "config:    {} ({})",
+        cfg_path.display(),
+        if cfg_path.exists() {
+            "present"
+        } else {
+            "using built-in default"
+        }
+    );
+    match &cfg {
+        Ok(c) => println!(
+            "rules:     {} rule(s), stale_after_secs={}",
+            c.rule.len(),
+            c.general.stale_after_secs
+        ),
+        Err(e) => println!("config ERROR: {e}"),
+    }
+    println!("state dir: {}", paths::state_dir().display());
+    println!("sounds:    {}", paths::sounds_dir().display());
+    for (name, _) in init::SOUNDS {
+        let p = paths::sounds_dir().join(name);
+        println!(
+            "  {} {}",
+            if p.exists() { "ok     " } else { "missing" },
+            p.display()
+        );
+    }
+    #[cfg(windows)]
+    println!("platform:  windows (sound via winmm .wav, notify via PowerShell toast)");
+    #[cfg(target_os = "macos")]
+    println!("platform:  macOS (sound via afplay, notify via osascript)");
+    #[cfg(all(unix, not(target_os = "macos")))]
+    println!("platform:  linux/unix (sound via pw-play/paplay/aplay, notify via notify-send)");
+    println!(
+        "features:  http={} serial={}",
+        cfg!(feature = "http"),
+        cfg!(feature = "serial")
+    );
+    Ok(if cfg.is_ok() { 0 } else { 1 })
+}
+
+fn emit(ev: Event, dry_run: bool, force: bool) -> Result<i32, String> {
+    let cfg = Config::load()?;
+    // Debounce: a repeated identical state within the window is recorded (so the session's
+    // timestamp stays fresh) but does not re-run rules. Wrapper/test/watch transitions pass force.
+    if !dry_run && !force {
+        if let Some((prev_state, prev_ms)) = event::last_state(&ev.session) {
+            let elapsed = (event::now_millis() as u64).saturating_sub(prev_ms);
+            if prev_state == ev.state && elapsed < cfg.general.debounce_ms {
+                event::record(&ev);
+                event::debug_log(&format!(
+                    "debounced {} {} ({} ms)",
+                    ev.agent,
+                    ev.state.as_str(),
+                    elapsed
+                ));
+                return Ok(0);
+            }
+        }
+    }
+    if !dry_run {
+        event::record(&ev);
+    }
+    let agg = if dry_run {
+        // Build an aggregate that reflects this event even though it wasn't recorded.
+        let mut a = event::aggregate(cfg.general.stale_after_secs);
+        a.state = ev.state.as_str();
+        a
+    } else {
+        event::aggregate(cfg.general.stale_after_secs)
+    };
+    let ctx = Ctx { ev: &ev, agg: &agg };
+    for spec in cfg.actions_for(ev.state.as_str()) {
+        match output::dispatch(&spec, &ctx, dry_run) {
+            Ok(line) => {
+                if dry_run {
+                    println!("{line}");
+                }
+                event::debug_log(&format!("ok {line}"));
+            }
+            Err(e) => {
+                event::debug_log(&format!("err {e}"));
+                if dry_run {
+                    println!("ERROR: {e}");
+                } else {
+                    eprintln!("tring: {e}");
+                }
+            }
+        }
+    }
+    // Output failures never fail the agent's hook or wrapper: the exit code is always 0 here.
+    Ok(0)
+}

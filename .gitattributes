@@ -1,0 +1,15 @@
+* text=auto eol=lf
+
+# Binary assets must never be line-ending converted
+*.wav binary
+*.exe binary
+*.png binary
+*.jpg binary
+*.ico binary
+
+# Windows scripts need CRLF if added later
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Keep generated files out of diffs and language stats
+Cargo.lock linguist-generated=true

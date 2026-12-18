@@ -1,0 +1,77 @@
+name: Bug report
+description: Something did not work as documented
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. **Before submitting, remove secrets and personal data**: no real
+        names, emails, tokens, webhook URLs with tokens, real ntfy topics, or home paths containing
+        your username (use `~`, `<topic>`, `<name>`). Security problems go through the Security tab,
+        not here.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Include the exact command you ran and what you expected instead.
+      placeholder: "I ran `tring event done --agent claude` and ..."
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Relevant config.toml rules
+      description: Redact paths, tokens and topics.
+      render: toml
+      placeholder: |
+        [[rule]]
+        on = "done"
+        do = ["sound:~/.config/tring/sounds/done.wav", "ntfy:<my-topic>"]
+  - type: input
+    id: tring-version
+    attributes:
+      label: tring version
+      description: Output of `tring --version` (or the release tag / commit).
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Agent and how it is wired
+      placeholder: "Claude Code via `tring init claude --apply`, or `tring run -- aider`, or `tring watch`"
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Linux (x86_64)
+        - Linux (arm64)
+        - Other / NixOS / WSL
+    validations:
+      required: true
+  - type: textarea
+    id: dry-run
+    attributes:
+      label: Dry-run output
+      description: Output of the same command with `--dry-run`, if applicable.
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: Debug log
+      description: Optional. Re-run with `TRING_DEBUG=1` and paste the tail of the `tring.log` file from the state directory (`tring doctor` prints its path). Redact secrets.
+      render: text
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Confirmation
+      options:
+        - label: I removed secrets, tokens, personal data and machine-specific paths from this report.
+          required: true
+        - label: This is not a security vulnerability (those go through the Security tab).
+          required: true
