@@ -69,11 +69,27 @@ const dest = path.join(binDir, t.exe);
 fs.copyFileSync(src, dest);
 if (t.os !== "win32") fs.chmodSync(dest, 0o755);
 
+// Ship license and a short README so every registry page is self-explanatory.
+fs.copyFileSync(path.join(root, "LICENSE"), path.join(pkgDir, "LICENSE"));
+fs.writeFileSync(
+  path.join(pkgDir, "README.md"),
+  `# @tring/${key}\n\nPrebuilt \`tring\` binary for \`${key}\`. Install the launcher package instead:\n\n\`\`\`bash\nbun add -g tring\n# or: npm i -g tring\n\`\`\`\n\nSee https://github.com/oxamila/tring for documentation and the license (MIT).\n`,
+);
+
 const pkg = {
   name: `@tring/${key}`,
   version,
   description: `Native tring binary for ${key}`,
   license: "MIT",
+  author: "oxamila",
+  homepage: "https://github.com/oxamila/tring",
+  repository: {
+    type: "git",
+    url: "git+https://github.com/oxamila/tring.git",
+  },
+  bugs: {
+    url: "https://github.com/oxamila/tring/issues",
+  },
   os: [t.os],
   cpu: [t.cpu],
   files: ["bin/"],
@@ -83,4 +99,4 @@ fs.writeFileSync(path.join(pkgDir, "package.json"), JSON.stringify(pkg, null, 2)
 const kb = Math.round(fs.statSync(dest).size / 1024);
 console.log(`staged @tring/${key}@${version}`);
 console.log(`  ${path.relative(root, dest)} (${kb} KB)`);
-console.log(`  publish: npm publish ${path.relative(root, pkgDir)}`);
+console.log(`  publish: npm publish ${path.relative(root, pkgDir)} --access public`);
