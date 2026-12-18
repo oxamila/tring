@@ -99,13 +99,21 @@ pub fn dispatch(spec: &str, ctx: &Ctx, dry: bool) -> Result<String, String> {
 #[cfg(windows)]
 fn play_sound(path: &Path) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
-    let wide: Vec<u16> = path
-        .as_os_str()
+    // PlaySound only resolves files with SND_FILENAME (0x00020000) and wants backslash
+    // separators. SND_SYNC is 0x00000000: we must block until playback ends, because this is
+    // a one-shot process and an async sound would be cut off when it exits.
+    let native = path.to_string_lossy().replace('/', "\\");
+    let wide: Vec<u16> = std::ffi::OsStr::new(&native)
         .encode_wide()
         .chain(std::iter::once(0))
         .collect();
-    // SND_FILENAME | SND_NODEFAULT (blocking: PlaySoundW with 0 flags plays synchronously)
-    let ok = unsafe { PlaySoundW(wide.as_ptr(), std::ptr::null_mut(), 0x0001 | 0x0002) };
+    let ok = unsafe {
+        PlaySoundW(
+            wide.as_ptr(),
+            std::ptr::null_mut(),
+            0x0002_0000 | 0x0000_0002,
+        )
+    };
     if ok == 0 {
         return Err(format!(
             "winmm could not play {} (Windows PlaySound only supports .wav)",
