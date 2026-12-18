@@ -8,19 +8,21 @@ updates:
     groups:
       rust-dependencies:
         patterns: ["*"]
+    ignore:
+      # Major bumps (e.g. ureq 2 -> 3, toml 0.8 -> 1) need code changes and a
+      # deliberate PR; let Dependabot keep patch/minor updates only.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
       interval: weekly
+    open-pull-requests-limit: 5
     groups:
       actions:
         patterns: ["*"]
 
-  - package-ecosystem: npm
-    directory: "/npm"
-    schedule:
-      interval: weekly
-    groups:
-      npm:
-        patterns: ["*"]
+  # The npm wrapper (npm/package.json) has no third-party dependencies — only
+  # optionalDependencies on our own @tring/<platform> packages, which are not on
+  # the registry yet. Re-enable the npm ecosystem here once they are published.
