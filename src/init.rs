@@ -121,13 +121,15 @@ without touching the agent at all."#
 
 writes ~/.config/opencode/plugins/tring/index.ts and adds that directory to the
 "plugins" array in ~/.config/opencode/opencode.jsonc (backup written first).
-It subscribes to the V2 event stream with ctx.event.subscribe and reports:
+It subscribes to the server event stream with ctx.event.subscribe and reports:
 
-  session.next.prompted / session.next.step.started  -> working
-  session.idle                                        -> done
-  session.error                                       -> error
-  permission.asked / question.asked                   -> waiting
-  permission.replied / question.replied               -> working
+  session.step.started / permission.replied / form.replied -> working
+  session.idle / session.status(idle)                      -> done
+  session.error / session.step.failed                      -> error
+  permission.asked / form.created                          -> waiting
+
+(plus older session.next.* / question.* names where the server uses them).
+Event fields are read from event.data.
 
 The plugin embeds the absolute path of this binary. Config reloads live; no restart needed.
 If opencode.jsonc contains comments it cannot be edited safely, so the entry is printed
@@ -208,7 +210,12 @@ import { spawn } from "node:child_process"
 
 const TRING = __TRING__
 
-type AnyEvent = { type?: string; sessionID?: string; properties?: { sessionID?: string } }
+type AnyEvent = {
+  type?: string
+  sessionID?: string
+  properties?: { sessionID?: string; form?: { sessionID?: string } }
+  data?: { sessionID?: string; status?: { type?: string }; form?: { sessionID?: string } }
+}
 
 function report(state: string, sessionID?: string) {
   const args = ["event", state, "--agent", "opencode", "--session", sessionID || "opencode"]
@@ -219,35 +226,76 @@ function report(state: string, sessionID?: string) {
   } catch {}
 }
 
-// V2 event -> tring state. Unknown types are ignored, so a newer server degrades gracefully.
-const MAP: Record<string, string> = {
-  "session.next.prompted": "working",
-  "session.next.step.started": "working",
-  "session.idle": "done",
-  "session.error": "error",
-  "permission.asked": "waiting",
-  "question.asked": "waiting",
-  "permission.replied": "working",
-  "question.replied": "working",
+// Map an OpenCode event to a tring state. Unknown events are ignored, so this keeps working
+// when OpenCode adds, renames, or re-scopes event types.
+function stateFor(e: AnyEvent): string | undefined {
+  const type = e.type
+  if (!type) return undefined
+  if (type === "session.step.started") return "working"
+  if (type === "session.idle") return "done"
+  if (type === "session.error" || type === "session.step.failed") return "error"
+  if (type === "permission.asked" || type === "form.created") return "waiting"
+  if (type === "permission.replied" || type === "form.replied" || type === "form.cancelled") {
+    return "working"
+  }
+  if (type === "session.status") {
+    const s = e.data?.status?.type
+    if (s === "idle") return "done"
+    if (s === "busy" || s === "retry") return "working"
+    return undefined
+  }
+  // Older/newer OpenCode V2 event names.
+  switch (type) {
+    case "session.next.prompted":
+    case "session.next.step.started":
+      return "working"
+    case "session.next.step.failed":
+      return "error"
+    case "question.asked":
+    case "question.v2.asked":
+      return "waiting"
+    case "question.replied":
+    case "question.v2.replied":
+    case "question.v2.rejected":
+      return "working"
+  }
+  return undefined
 }
 
 export default {
   id: "tring",
   setup(ctx: any) {
+    let stopped = false
     const controller = new AbortController()
+    const last = new Map<string, { state: string; at: number }>()
     void (async () => {
       try {
-        for await (const event of ctx.event.subscribe({
-          types: Object.keys(MAP),
-          signal: controller.signal,
-        })) {
-          const e = event as AnyEvent
-          const state = e.type ? MAP[e.type] : undefined
-          if (state) report(state, e.sessionID ?? e.properties?.sessionID)
+        // Subscribe without a type filter: the plugin API rejects event names it does not
+        // know, and the set of names differs between OpenCode versions.
+        for await (const raw of ctx.event.subscribe({ signal: controller.signal })) {
+          if (stopped) break
+          const e = raw as AnyEvent
+          const state = stateFor(e)
+          if (!state) continue
+          const sessionID =
+            e.data?.sessionID ??
+            e.data?.form?.sessionID ??
+            e.sessionID ??
+            e.properties?.sessionID ??
+            e.properties?.form?.sessionID
+          const key = sessionID || "opencode"
+          const now = Date.now()
+          const prev = last.get(key)
+          if (prev && prev.state === state && now - prev.at < 1000) continue
+          last.set(key, { state, at: now })
+          report(state, sessionID)
         }
       } catch {}
     })()
-    return () => controller.abort()
+    return () => {
+      stopped = true
+      controller.abort()
+    }
   },
 }
 "#;
