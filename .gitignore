@@ -4,6 +4,9 @@
 /npm/platforms/
 node_modules/
 npm/node_modules/
+/npm/bin/
+/scripts/*.js
+*.tsbuildinfo
 
 # Local environment and secrets — NEVER commit these
 .env

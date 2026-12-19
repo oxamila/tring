@@ -43,10 +43,12 @@ Never move or re-push an existing tag; cut a new patch version instead.
 
 ## 2. npm / Bun wrapper — staged, published manually
 
-`npm/` is the launcher package (`tring`), and each platform gets its own tiny package
-`@oxamila/tring-<os>-<arch>` carrying only the binary. The launcher has no logic of its own, so it cannot
-drift from the binary. `optionalDependencies` in `npm/package.json` let npm, pnpm and Bun install
-only the package matching the user's platform.
+npm/ is the launcher package (`tring`), and each platform gets its own tiny package
+`@oxamila/tring-<os>-<arch>` carrying only the binary. The launcher source is TypeScript
+(`npm/src/tring.ts`), compiled to `npm/bin/tring.js`; the staging script source is
+`scripts/stage-npm.ts`, compiled to `scripts/stage-npm.js`. Both compiled files are git-ignored.
+The launcher has no logic of its own, so it cannot drift from the binary. `optionalDependencies`
+in `npm/package.json` let npm, pnpm and Bun install only the package matching the user's platform.
 
 | Runtime | Install | One-off |
 | --- | --- | --- |
@@ -62,18 +64,25 @@ missing.
 ### Staging and publishing
 
 ```bash
+# One-time dev setup: compiles the TypeScript launcher and staging script.
+npm ci
+npm run build
+npm run typecheck
+
 # For each target you have built (host build needs no --target):
 cargo build --release --locked --features http,serial,overlay --target x86_64-unknown-linux-gnu
-node scripts/stage-npm.mjs --target x86_64-unknown-linux-gnu     # -> npm/platforms/linux-x64/
-# Host build: node scripts/stage-npm.mjs
+node scripts/stage-npm.js --target x86_64-unknown-linux-gnu     # -> npm/platforms/linux-x64/
+# Host build: node scripts/stage-npm.js
 
 # Publish every platform package FIRST, then the wrapper:
 npm publish npm/platforms/<platform> --access public             # @oxamila/tring-<platform>
 npm publish npm --access public                                  # tring
 ```
 
-`scripts/stage-npm.mjs` stamps the version from `npm/package.json`, sets `os`/`cpu` so npm filters
-by platform, and marks the binary executable on Unix. `npm/platforms/` is git-ignored.
+`scripts/stage-npm.js` stamps the version from `npm/package.json`, sets `os`/`cpu` so npm filters
+by platform, and marks the binary executable on Unix. `npm/platforms/` is git-ignored. Publishing
+the wrapper runs its `prepack` hook, which rebuilds `npm/bin/tring.js` from TypeScript and packs
+only the compiled launcher (never the `.ts` source).
 
 Platform keys: `win32-x64`, `win32-arm64`, `darwin-x64`, `darwin-arm64`, `linux-x64`,
 `linux-arm64`. The release workflow currently builds the five targets above (everything except

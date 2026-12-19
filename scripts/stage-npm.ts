@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Stage a release binary as the npm platform package for the host (or --target <rust-triple>).
 //
-//   node scripts/stage-npm.mjs                 # uses target/release/tring[.exe]
-//   node scripts/stage-npm.mjs --target x86_64-unknown-linux-gnu
-//   node scripts/stage-npm.mjs --out dist/npm  # default: npm/platforms
+//   node scripts/stage-npm.js                 # uses target/release/tring[.exe]
+//   node scripts/stage-npm.js --target x86_64-unknown-linux-gnu
+//   node scripts/stage-npm.js --out dist/npm  # default: npm/platforms
 //
 // Output layout (each directory is independently publishable with `npm publish <dir>`):
 //   npm/platforms/win32-x64/package.json   -> name: @oxamila/tring-win32-x64, os: [win32], cpu: [x64]
@@ -16,9 +16,21 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+interface Target {
+  triple: string;
+  os: string;
+  cpu: string;
+  exe: string;
+}
+
+interface PackageJson {
+  version: string;
+  optionalDependencies?: Record<string, string>;
+}
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-const TARGETS = {
+const TARGETS: Record<string, Target> = {
   "win32-x64": { triple: "x86_64-pc-windows-msvc", os: "win32", cpu: "x64", exe: "tring.exe" },
   "win32-arm64": { triple: "aarch64-pc-windows-msvc", os: "win32", cpu: "arm64", exe: "tring.exe" },
   "darwin-x64": { triple: "x86_64-apple-darwin", os: "darwin", cpu: "x64", exe: "tring" },
@@ -28,20 +40,30 @@ const TARGETS = {
 };
 
 const args = process.argv.slice(2);
-const opt = (name, fallback) => {
+const opt = (name: string, fallback: string): string => {
   const i = args.indexOf(name);
-  return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
+  const value = i >= 0 ? args[i + 1] : undefined;
+  return value ? value : fallback;
 };
+const targetArgIndex = args.indexOf("--target");
+const targetArg = targetArgIndex >= 0 ? args[targetArgIndex + 1] : undefined;
+const targetTriple = targetArg ? targetArg : null;
 
 const hostKey = `${process.platform}-${process.arch}`;
-const targetTriple = opt("--target", null);
-let key;
+let key: string;
 if (targetTriple) {
-  key = Object.keys(TARGETS).find((k) => TARGETS[k].triple === targetTriple || k === targetTriple);
-  if (!key) {
-    console.error(`Unknown --target ${targetTriple}. Known: ${Object.values(TARGETS).map((t) => t.triple).join(", ")}`);
+  const found = Object.keys(TARGETS).find(
+    (k) => TARGETS[k]?.triple === targetTriple || k === targetTriple
+  );
+  if (!found) {
+    console.error(
+      `Unknown --target ${targetTriple}. Known: ${Object.values(TARGETS)
+        .map((t) => t.triple)
+        .join(", ")}`
+    );
     process.exit(1);
   }
+  key = found;
 } else {
   key = hostKey;
   if (!TARGETS[key]) {
@@ -51,13 +73,22 @@ if (targetTriple) {
 }
 
 const t = TARGETS[key];
-const rootPkg = JSON.parse(fs.readFileSync(path.join(root, "npm", "package.json"), "utf8"));
+if (!t) {
+  console.error(`No npm platform mapping for ${key}.`);
+  process.exit(1);
+}
+
+const rootPkg = JSON.parse(
+  fs.readFileSync(path.join(root, "npm", "package.json"), "utf8")
+) as PackageJson;
 const version = rootPkg.version;
-const mismatched = Object.entries(rootPkg.optionalDependencies || {}).filter(([, v]) => v !== version);
+const mismatched = Object.entries(rootPkg.optionalDependencies || {}).filter(
+  ([, v]) => v !== version
+);
 if (mismatched.length) {
   console.error(
     `npm/package.json optionalDependencies must match version ${version}: ` +
-      mismatched.map(([name, v]) => `${name}@${v}`).join(", "),
+      mismatched.map(([name, v]) => `${name}@${v}`).join(", ")
   );
   process.exit(1);
 }
@@ -70,7 +101,9 @@ const src = fs.existsSync(built)
     ? builtFallback
     : null;
 if (!src) {
-  console.error(`Missing binary. Build it first:\n  cargo build --release --features http,serial,overlay --target ${t.triple}`);
+  console.error(
+    `Missing binary. Build it first:\n  cargo build --release --features http,serial,overlay --target ${t.triple}`
+  );
   process.exit(1);
 }
 
@@ -87,7 +120,7 @@ if (t.os !== "win32") fs.chmodSync(dest, 0o755);
 fs.copyFileSync(path.join(root, "LICENSE"), path.join(pkgDir, "LICENSE"));
 fs.writeFileSync(
   path.join(pkgDir, "README.md"),
-  `# @oxamila/tring-${key}\n\nPrebuilt \`tring\` binary for \`${key}\`. Install the launcher package instead:\n\n\`\`\`bash\nbun add -g tring\n# or: npm i -g tring\n\`\`\`\n\nSee https://github.com/oxamila/tring for documentation and the license (MIT).\n`,
+  `# @oxamila/tring-${key}\n\nPrebuilt \`tring\` binary for \`${key}\`. Install the launcher package instead:\n\n\`\`\`bash\nbun add -g tring\n# or: npm i -g tring\n\`\`\`\n\nSee https://github.com/oxamila/tring for documentation and the license (MIT).\n`
 );
 
 const pkg = {

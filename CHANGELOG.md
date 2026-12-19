@@ -7,6 +7,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Maintain the npm launcher and staging script as TypeScript (`npm/src/tring.ts`,
+  `scripts/stage-npm.ts`); compiled JavaScript is built into git-ignored paths by
+  `npm run build` and npm's `prepack` hook. Published packages still run on Node 18+ and Bun.
+
 ## [0.2.2] - 2026-12-19
 
 ### Changed

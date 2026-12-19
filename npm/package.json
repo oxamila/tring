@@ -25,6 +25,9 @@
   "bin": {
     "tring": "bin/tring.js"
   },
+  "scripts": {
+    "prepack": "node ../node_modules/typescript/bin/tsc -p ../tsconfig.npm.json"
+  },
   "files": [
     "bin/"
   ],
