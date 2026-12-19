@@ -235,6 +235,15 @@ fn opencode_apply_installs_plugin_and_registers_it() {
     let src = fs::read_to_string(&plugin).unwrap();
     assert!(src.contains("\"id\": \"tring\"") || src.contains("id: \"tring\""));
     assert!(!src.contains("__TRING__"));
+    for needle in [
+        "session.step.started",
+        "session.idle",
+        "permission.asked",
+        "form.created",
+        "e.data?.sessionID",
+    ] {
+        assert!(src.contains(needle), "plugin missing {needle}:\n{src}");
+    }
     let cfg: serde_json::Value = serde_json::from_str(
         &fs::read_to_string(xdg.join("opencode").join("opencode.jsonc")).unwrap(),
     )

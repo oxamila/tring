@@ -119,12 +119,18 @@ tring run --agent aider -- aider --message "fix the tests"
 in `~/.config/opencode/opencode.jsonc`. If the JSONC file contains comments and cannot be parsed
 as JSON, tring leaves it untouched and prints the line to add. Event mapping:
 
-| OpenCode V2 event | tring state |
+Event mapping (OpenCode 2.x):
+
+| OpenCode event | tring state |
 | --- | --- |
-| `session.next.prompted`, `session.next.step.started`, `permission.replied`, `question.replied` | `working` |
-| `session.idle` | `done` |
-| `session.error` | `error` |
-| `permission.asked`, `question.asked` | `waiting` |
+| `session.step.started`, `session.status` (`busy`/`retry`), `permission.replied`, `form.replied`, `form.cancelled` | `working` |
+| `session.idle`, `session.status` (`idle`) | `done` |
+| `session.error`, `session.step.failed` | `error` |
+| `permission.asked`, `form.created` | `waiting` |
+
+Older builds whose event names are `session.next.*` / `question.*` are mapped too. The plugin
+subscribes without an event-type filter and reads `event.data` (falling back to top-level
+fields), so unknown or renamed events are ignored instead of breaking it.
 
 The plugin launches the binary detached and never blocks the event loop. Repeated `working`
 signals inside `debounce_ms` are coalesced by tring.
