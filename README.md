@@ -49,7 +49,7 @@ put `tring` (or `tring.exe`) on your `PATH`:
 ```bash
 # example: linux x64
 sha256sum --check --ignore-missing SHA256SUMS.txt
-tar -xzf tring-0.2.1-x86_64-unknown-linux-gnu.tar.gz
+tar -xzf tring-0.2.2-x86_64-unknown-linux-gnu.tar.gz
 sudo install -m 755 tring /usr/local/bin/tring
 ```
 
@@ -254,8 +254,8 @@ near the bottom-right of the primary monitor's work area, above the taskbar:
 | `done` | green | for `done_hold_ms` (default 8 s), then disappears |
 
 The overlay reads the same session JSON files as `tring status`; no extra agent integration is
-needed. Dots are arranged in a compact row with stable ordering, scale with display DPI, and have a
-contrasting ring so they remain visible over light and dark windows. The window is transparent,
+needed. Dots are arranged in a compact row with stable ordering, scale with display DPI, and are
+plain anti-aliased colored discs with no outline. The window is transparent,
 borderless, always-on-top, click-through, non-activating and hidden from the taskbar, so it never
 steals focus or blocks clicks. Exclusive-fullscreen games can still cover any topmost window; that
 is an operating-system limitation.
