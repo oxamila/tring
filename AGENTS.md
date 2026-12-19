@@ -46,7 +46,15 @@ cargo clippy --all-targets --features http,serial,overlay -- -D warnings
 cargo test --release --features http,serial,overlay
 ```
 
-Also:
+Also, when changing `npm/` or `scripts/`:
+
+```bash
+npm ci
+npm run typecheck
+npm run build
+```
+
+Repo-wide rules:
 
 - Update `CHANGELOG.md` under `[Unreleased]` for user-visible changes.
 - Update `README.md` (and `tring init <agent>` help text) when adding a command, output, config
@@ -77,6 +85,8 @@ Also:
 - `exec:` substitutes event fields (including a message that can come from an agent) into a shell
   command. Do not make that worse — never route network input or another agent's stdout into a
   command, and keep the warning in the docs.
+- Node-side sources are TypeScript (`npm/src/`, `scripts/`). Do not commit compiled outputs
+  (`npm/bin/`, `scripts/*.js`); run `npm run build` to generate them.
 - The OpenCode plugin (`init.rs`, `apply_opencode`) must stay a plain `{ id, setup }` object with
   no imports from OpenCode packages, spawn the binary detached, and never block the event loop.
 - Accessibility and plain language: docs are user-facing; keep them accurate and free of hype.
@@ -93,8 +103,9 @@ Also:
 | `src/init.rs` | `init` snippets, Claude settings merge, OpenCode plugin install |
 | `src/watch.rs` | Process-table polling (`tring watch`) |
 | `tests/cli.rs` | End-to-end tests against the compiled binary |
-| `npm/` | Wrapper package (`bin/tring.js`) + `package.json` |
-| `scripts/stage-npm.mjs` | Stage a built binary as `@oxamila/tring-<platform>` |
+| `npm/` | Wrapper package (`package.json`, TypeScript launcher in `src/tring.ts`; compiled `bin/tring.js` is git-ignored) |
+| `scripts/stage-npm.ts` | Stage a built binary as `@oxamila/tring-<platform>` (compiled to git-ignored `scripts/stage-npm.js`) |
+| `package.json`, `tsconfig.*.json` | Build-only TypeScript tooling for the npm launcher and staging script |
 | `firmware/esp32_serial/` | ESP32 NeoPixel example for the `serial:` output |
 | `.github/` | CI, release workflow, templates, CODEOWNERS |
 | `docs/` | Distribution notes |

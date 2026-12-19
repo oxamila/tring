@@ -1,0 +1,18 @@
+{
+  "name": "tring",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "npm run build:npm && npm run build:scripts",
+    "build:npm": "tsc -p tsconfig.npm.json",
+    "build:scripts": "tsc -p tsconfig.scripts.json",
+    "typecheck": "tsc -p tsconfig.npm.json --noEmit && tsc -p tsconfig.scripts.json --noEmit"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.13",
+    "typescript": "^7.1.2"
+  }
+}

@@ -86,19 +86,55 @@ jobs:
       - name: Test (default features, minimal build)
         run: cargo test --release
 
+  node:
+    name: node
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Smoke test compiled launcher and staging script
+        run: |
+          set +e
+          output="$(node npm/bin/tring.js --version 2>&1)"
+          status=$?
+          set -e
+          echo "$output"
+          test "$status" -ne 0
+          echo "$output" | grep -q "@oxamila/tring-linux-x64"
+          set +e
+          output="$(node scripts/stage-npm.js --target not-a-target 2>&1)"
+          status=$?
+          set -e
+          echo "$output"
+          test "$status" -ne 0
+          echo "$output" | grep -q "Unknown --target"
+      - name: Verify npm wrapper prepack
+        run: |
+          rm -f npm/bin/tring.js
+          (cd npm && npm pack --dry-run)
+          test -f npm/bin/tring.js
+
   # Single required status check for branch protection. It fails if any job above did not
   # succeed (including skipped or cancelled ones).
   ci:
     name: ci
     if: always()
-    needs: [secrets, fmt, clippy, test]
+    needs: [secrets, fmt, clippy, test, node]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs passed
-        if: ${{ needs.secrets.result == 'success' && needs.fmt.result == 'success' && needs.clippy.result == 'success' && needs.test.result == 'success' }}
+        if: ${{ needs.secrets.result == 'success' && needs.fmt.result == 'success' && needs.clippy.result == 'success' && needs.test.result == 'success' && needs.node.result == 'success' }}
         run: echo "All checks passed."
       - name: A required job did not succeed
-        if: ${{ needs.secrets.result != 'success' || needs.fmt.result != 'success' || needs.clippy.result != 'success' || needs.test.result != 'success' }}
+        if: ${{ needs.secrets.result != 'success' || needs.fmt.result != 'success' || needs.clippy.result != 'success' || needs.test.result != 'success' || needs.node.result != 'success' }}
         run: |
-          echo "secrets=${{ needs.secrets.result }} fmt=${{ needs.fmt.result }} clippy=${{ needs.clippy.result }} test=${{ needs.test.result }}"
+          echo "secrets=${{ needs.secrets.result }} fmt=${{ needs.fmt.result }} clippy=${{ needs.clippy.result }} test=${{ needs.test.result }} node=${{ needs.node.result }}"
           exit 1

@@ -43,8 +43,9 @@ merges.
    git remote add upstream https://github.com/oxamila/tring.git
    ```
 
-2. Install Rust 1.75 or newer (stable toolchain). Node 18+ and/or Bun 1.1+ are optional and only
-   needed for the `npm/` wrapper and staging script.
+2. Install Rust 1.75 or newer (stable toolchain). Node 18+ with npm (and/or Bun 1.1+) is optional
+   and only needed for the TypeScript npm launcher (`npm/src/tring.ts`) and staging script
+   (`scripts/stage-npm.ts`).
    - On Linux, the `serial` feature needs `pkg-config` and `libudev-dev`; audio uses
      `pw-play`, `paplay`, or `aplay`; notifications use `notify-send`.
 3. Build and test:
@@ -52,7 +53,14 @@ merges.
    ```bash
    cargo build --release --features http,serial,overlay
    cargo test --release --features http,serial,overlay
+   npm ci
+   npm run typecheck
+   npm run build
    ```
+
+The npm source files are TypeScript; `npm run build` compiles them into git-ignored
+`npm/bin/tring.js` and `scripts/stage-npm.js` for Node 18+ and Bun. Never commit those compiled
+outputs.
 
 The `http`, `serial`, and `overlay` features are optional. The default build must stay small and
 dependency-light (`cargo test --release` covers it). The `overlay` backend is Windows-native today;
@@ -112,6 +120,9 @@ overlay).
      on `stdout().is_terminal()`.
    - Agents are data, not code branches. Never add telemetry, analytics, auto-updaters, or hidden
      network calls.
+   - Node-side code is TypeScript (`npm/src/`, `scripts/`). Keep `npm/package.json` runtime
+     dependency-free; build-only tooling belongs in the root devDependencies. Do not commit
+     compiled outputs (`npm/bin/`, `scripts/*.js`).
 5. **Tests and docs:**
    - Add or extend tests in `tests/cli.rs` (or unit tests) for behavior changes.
    - Add user-visible changes to `CHANGELOG.md` under `[Unreleased]`.
@@ -119,7 +130,8 @@ overlay).
      agent target.
    - Do not bump versions, create tags, or publish releases in a normal PR; the maintainer handles
      releases from `Cargo.toml` and `npm/package.json`.
-   - Do not commit generated artifacts such as `target/`, `npm/platforms/`, or `node_modules/`.
+   - Do not commit generated artifacts such as `target/`, `npm/platforms/`, `npm/bin/`,
+     `scripts/*.js`, or `node_modules/`.
 
 ## Before opening a pull request
 
@@ -130,6 +142,9 @@ cargo fmt --all -- --check
 cargo clippy --all-targets --features http,serial,overlay -- -D warnings
 cargo test --release --features http,serial,overlay
 cargo test --release
+npm ci
+npm run typecheck
+npm run build
 ```
 
 Check `git diff --check` for whitespace errors and review your diff for secrets or personal paths
@@ -147,8 +162,8 @@ before pushing.
 - Keep the PR branch up to date with `main` when GitHub asks; green CI on an older base is not
   enough because the required check is strict.
 - CI must pass. The required `ci` check includes the gitleaks secret scan, `rustfmt`, strict
-  `clippy`, and tests on Linux, Windows, and macOS for all features and for the minimal default
-  build.
+  `clippy`, tests on Linux, Windows, and macOS for all features and for the minimal default
+  build, and the TypeScript typecheck/build/smoke test for the npm launcher and staging script.
 
 ## Review, branch protection, and merging
 

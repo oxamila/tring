@@ -25,4 +25,14 @@ updates:
 
   # The npm wrapper (npm/package.json) has no third-party dependencies — only
   # optionalDependencies on our own @oxamila/tring-<platform> packages, which are not on
-  # the registry yet. Re-enable the npm ecosystem here once they are published.
+  # the registry yet. Root npm dependencies are build-only TypeScript tooling.
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      npm-dev-dependencies:
+        patterns: ["*"]
+
+  # Re-enable the npm ecosystem for npm/ once the platform packages are published.

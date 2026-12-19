@@ -3,11 +3,11 @@
 // Runs unchanged under Node (npx / npm i -g / pnpm / yarn) and Bun (bunx / bun add -g).
 "use strict";
 
-const { spawnSync } = require("node:child_process");
-const path = require("node:path");
-const fs = require("node:fs");
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+import fs from "node:fs";
 
-const PKG_BY_PLATFORM = {
+const PKG_BY_PLATFORM: Record<string, string> = {
   "win32-x64": "@oxamila/tring-win32-x64",
   "win32-arm64": "@oxamila/tring-win32-arm64",
   "darwin-x64": "@oxamila/tring-darwin-x64",
@@ -21,7 +21,7 @@ const pkg = PKG_BY_PLATFORM[key];
 const exe = process.platform === "win32" ? "tring.exe" : "tring";
 const isBun = Boolean(process.versions.bun);
 
-function resolveBinary(name) {
+function resolveBinary(name: string): string | null {
   // 1) Direct subpath. Platform packages ship without an "exports" map, so this works in
   //    Node and Bun alike.
   try {

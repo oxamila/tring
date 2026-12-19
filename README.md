@@ -309,6 +309,11 @@ opening a PR. Releases are cut from `v*` tags — see [docs/DISTRIBUTION.md](doc
 cargo fmt --all -- --check
 cargo clippy --all-targets --features http,serial,overlay -- -D warnings
 cargo test --release --features http,serial,overlay
+
+# When touching npm/ or scripts/
+npm ci
+npm run typecheck
+npm run build
 ```
 
 ## License
