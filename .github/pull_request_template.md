@@ -18,7 +18,10 @@
 cargo fmt --all -- --check
 cargo clippy --all-targets --features http,serial,overlay -- -D warnings
 cargo test --release --features http,serial,overlay
+cargo test --release
 ```
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for the full contributor workflow and review rules.
 
 ## Checklist
 

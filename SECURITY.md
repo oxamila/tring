@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest release on `main` (currently the `0.1.x` line) receives security fixes.
+Only the latest release on `main` (currently the `0.2.x` line) receives security fixes.
 
 ## Reporting a vulnerability
 
