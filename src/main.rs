@@ -53,6 +53,7 @@ enum Cmd {
         agent: String,
         #[arg(long)]
         session: Option<String>,
+        /// Print what would run and emit start/working, without executing the command.
         #[arg(long)]
         dry_run: bool,
         // On Unix, everything after `--` is the command; on Windows, `last = true` needs
@@ -139,7 +140,15 @@ fn run(cli: Cli) -> Result<i32, String> {
             }
             ev.message = message;
             ev.duration_ms = duration_ms;
-            emit(ev, dry_run, false)
+            match emit(ev, dry_run, false) {
+                Ok(code) => Ok(code),
+                // A broken local config must never make an agent's hook fail.
+                Err(e) if !dry_run => {
+                    eprintln!("tring: {e}");
+                    Ok(0)
+                }
+                Err(e) => Err(e),
+            }
         }
         Cmd::Watch { interval_ms, once } => {
             if once {
@@ -172,11 +181,21 @@ fn run(cli: Cli) -> Result<i32, String> {
         } => {
             let (program, args) = command.split_first().ok_or("no command given")?;
             let sid = session.unwrap_or_else(|| format!("{agent}-run-{}", std::process::id()));
-            if !dry_run {
-                let mut ev = Event::new(agent.clone(), sid.clone(), State::Working);
+            if dry_run {
+                let mut ev = Event::new(agent, sid, State::Working);
                 ev.message = Some(format!("{program} started"));
-                let _ = emit(ev, false, true);
+                emit(ev, true, true)?;
+                let shown = if args.is_empty() {
+                    program.clone()
+                } else {
+                    format!("{program} {}", args.join(" "))
+                };
+                println!("would run: {shown}");
+                return Ok(0);
             }
+            let mut ev = Event::new(agent.clone(), sid.clone(), State::Working);
+            ev.message = Some(format!("{program} started"));
+            let _ = emit(ev, false, true);
             let started = Instant::now();
             let status = Command::new(program)
                 .args(args)
@@ -224,14 +243,14 @@ fn run(cli: Cli) -> Result<i32, String> {
                 for s in &agg.sessions {
                     println!(
                         "  {:<10} {:<12} {:<8} {:>4}s ago{}",
-                        s.event.agent,
-                        s.event.session,
+                        output::sanitize_terminal(&s.event.agent),
+                        output::sanitize_terminal(&s.event.session),
                         s.event.state.as_str(),
                         s.age_secs,
                         s.event
                             .message
                             .as_ref()
-                            .map(|m| format!("  — {m}"))
+                            .map(|m| format!("  — {}", output::sanitize_terminal(m)))
                             .unwrap_or_default()
                     );
                 }
@@ -387,7 +406,7 @@ fn emit(ev: Event, dry_run: bool, force: bool) -> Result<i32, String> {
         match output::dispatch(&spec, &ctx, dry_run) {
             Ok(line) => {
                 if dry_run {
-                    println!("{line}");
+                    println!("{}", output::sanitize_terminal(&line));
                 }
                 event::debug_log(&format!("ok {line}"));
             }

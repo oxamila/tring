@@ -208,6 +208,93 @@ fn osc_output_dry_run_works_without_terminal() {
 }
 
 #[test]
+fn invalid_rule_is_reported_and_hook_still_exits_zero() {
+    let d = sandbox("badrule");
+    write_config(&d, "[[rule]]\non = \"finish\"\ndo = []\n");
+    let out = tring(&d)
+        .args(["event", "done", "--agent", "a"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("unknown `on = \"finish\"`"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let doctor = tring(&d).args(["doctor"]).output().unwrap();
+    assert_eq!(doctor.status.code(), Some(1));
+}
+
+#[test]
+fn run_dry_run_does_not_execute_the_command() {
+    let d = sandbox("run-dry");
+    write_config(&d, "[general]\n");
+    let marker = d.join("ran.txt");
+    #[cfg(windows)]
+    let out = tring(&d)
+        .args([
+            "run",
+            "--agent",
+            "t",
+            "--dry-run",
+            "--",
+            "cmd",
+            "/C",
+            &format!("echo ran>\"{}\"", marker.display()),
+        ])
+        .output()
+        .unwrap();
+    #[cfg(unix)]
+    let out = tring(&d)
+        .args([
+            "run",
+            "--agent",
+            "t",
+            "--dry-run",
+            "--",
+            "sh",
+            "-c",
+            &format!("echo ran > '{}'", marker.display()),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        !marker.exists(),
+        "run --dry-run must not execute the wrapped command"
+    );
+    assert!(stdout_of(&out).contains("would run:"));
+}
+
+#[test]
+fn terminal_output_sanitizes_event_fields() {
+    let d = sandbox("terminal");
+    write_config(&d, "[general]\n");
+    let out = tring(&d)
+        .args([
+            "event",
+            "done",
+            "--agent",
+            "evil\x1b[31m",
+            "--session",
+            "s\t1",
+            "--message",
+            "bad\x1b]0;title\x07message",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let st = tring(&d).args(["status"]).output().unwrap();
+    let so = stdout_of(&st);
+    assert!(!so.contains('\x1b'), "{so:?}");
+    assert!(!so.contains('\x07'), "{so:?}");
+}
+
+#[test]
 fn opencode_apply_installs_plugin_and_registers_it() {
     let d = sandbox("oc");
     let xdg = d.join("xdg");

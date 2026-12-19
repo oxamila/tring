@@ -51,11 +51,25 @@ if (targetTriple) {
 }
 
 const t = TARGETS[key];
-const version = JSON.parse(fs.readFileSync(path.join(root, "npm", "package.json"), "utf8")).version;
+const rootPkg = JSON.parse(fs.readFileSync(path.join(root, "npm", "package.json"), "utf8"));
+const version = rootPkg.version;
+const mismatched = Object.entries(rootPkg.optionalDependencies || {}).filter(([, v]) => v !== version);
+if (mismatched.length) {
+  console.error(
+    `npm/package.json optionalDependencies must match version ${version}: ` +
+      mismatched.map(([name, v]) => `${name}@${v}`).join(", "),
+  );
+  process.exit(1);
+}
 const built = path.join(root, "target", t.triple, "release", t.exe);
 const builtFallback = path.join(root, "target", "release", t.exe); // host build without --target
-const src = fs.existsSync(built) ? built : builtFallback;
-if (!fs.existsSync(src)) {
+const isHostTarget = TARGETS[hostKey]?.triple === t.triple;
+const src = fs.existsSync(built)
+  ? built
+  : isHostTarget && fs.existsSync(builtFallback)
+    ? builtFallback
+    : null;
+if (!src) {
   console.error(`Missing binary. Build it first:\n  cargo build --release --features http,serial --target ${t.triple}`);
   process.exit(1);
 }

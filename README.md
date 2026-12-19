@@ -48,7 +48,7 @@ put `tring` (or `tring.exe`) on your `PATH`:
 ```bash
 # example: linux x64
 sha256sum --check --ignore-missing SHA256SUMS.txt
-tar -xzf tring-0.1.0-x86_64-unknown-linux-gnu.tar.gz
+tar -xzf tring-0.1.4-x86_64-unknown-linux-gnu.tar.gz
 sudo install -m 755 tring /usr/local/bin/tring
 ```
 
@@ -154,7 +154,7 @@ they exist.
 | `tring event <working\|waiting\|done\|error> --agent X [--session S] [--message M] [--duration-ms N]` | Report an event. The primitive everything else uses. |
 | `tring event ... --from-stdin` | Read the agent's hook JSON on stdin and take `session_id` from it (Claude Code style). |
 | `tring event ... --dry-run` | Print what each rule would do, execute nothing. Use this when debugging config. |
-| `tring run --agent X -- <command...>` | Wrap any process: emits `working`, then `done` or `error` with exit code and duration. Propagates the child's exit code. |
+| `tring run --agent X -- <command...>` | Wrap any process: emits `working`, then `done` or `error` with exit code and duration. Propagates the child's exit code. With `--dry-run`, prints planned outputs and the command without executing it. |
 | `tring watch [--interval-ms 2000] [--once]` | Poll the process table for known agents and report start/finish. |
 | `tring status [--json]` | Aggregate state plus per-session detail. |
 | `tring test` | Sample `done` event. |

@@ -61,6 +61,11 @@ jobs:
             echo "::error::npm/package.json version ($NPM_VERSION) does not match Cargo.toml ($VERSION)"
             exit 1
           fi
+          BAD_OPTIONAL="$(grep -E '^    "@oxamila/tring-[^"]+": "[^"]+"' npm/package.json | grep -Ev "\": \"${VERSION}\",?$" || true)"
+          if [ -n "$BAD_OPTIONAL" ]; then
+            echo "::error::npm/package.json optionalDependencies must all match version ${VERSION}: ${BAD_OPTIONAL}"
+            exit 1
+          fi
           if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v${VERSION}" ]; then
             echo "::error::tag ${GITHUB_REF_NAME} does not match Cargo.toml version v${VERSION}"
             exit 1

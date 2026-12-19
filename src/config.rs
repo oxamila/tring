@@ -53,12 +53,25 @@ impl Config {
     pub fn load() -> Result<Config, String> {
         let path = paths::config_file();
         match std::fs::read_to_string(&path) {
-            Ok(text) => toml::from_str::<Config>(&text)
-                .map(|mut c| {
-                    c.general.stale_after_secs = c.general.stale_after_secs.max(1);
-                    c
-                })
-                .map_err(|e| format!("invalid config at {}: {e}", path.display())),
+            Ok(text) => {
+                let mut c = toml::from_str::<Config>(&text)
+                    .map_err(|e| format!("invalid config at {}: {e}", path.display()))?;
+                c.general.stale_after_secs = c.general.stale_after_secs.max(1);
+                for (i, rule) in c.rule.iter().enumerate() {
+                    if !matches!(
+                        rule.on.as_str(),
+                        "working" | "waiting" | "done" | "error" | "*"
+                    ) {
+                        return Err(format!(
+                            "invalid config at {}: rule {} has unknown `on = \"{}\"` (use working|waiting|done|error|*)",
+                            path.display(),
+                            i + 1,
+                            rule.on
+                        ));
+                    }
+                }
+                Ok(c)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::builtin_default()),
             Err(e) => Err(format!("cannot read {}: {e}", path.display())),
         }

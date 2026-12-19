@@ -111,8 +111,8 @@ has hooks/notify settings you can point at these commands:
 Wrapper:
   {e} run --agent {t} -- <the agent command> [args...]
 
-Also planned (roadmap): `{e} watch` — polls for known agent processes so you get start/finish
-without touching the agent at all."#
+Or poll the process table without touching the agent:
+  {e} watch"#
         ),
         "opencode" => format!(
             r#"OpenCode (V2) — install the bundled server plugin:

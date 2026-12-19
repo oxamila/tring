@@ -9,28 +9,47 @@ pub struct Ctx<'a> {
     pub agg: &'a Aggregate,
 }
 
+/// Replace terminal control characters so event fields cannot inject escape sequences.
+pub fn sanitize_terminal(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
 /// Fill `{agent}`, `{state}`, `{session}`, `{message}`, `{duration_ms}`, `{aggregate}`, `{config}`.
+/// Single pass: placeholders inside substituted values are left literal.
 pub fn expand(tpl: &str, ctx: &Ctx) -> String {
     let dur = ctx
         .ev
         .duration_ms
         .map(|d| d.to_string())
         .unwrap_or_default();
-    let msg = ctx.ev.message.clone().unwrap_or_default();
+    let msg = ctx.ev.message.as_deref().unwrap_or("");
     let cfg = paths::config_dir().to_string_lossy().into_owned();
-    let mut s = tpl.to_string();
-    for (k, v) in [
+    let pairs = [
         ("{agent}", ctx.ev.agent.as_str()),
         ("{state}", ctx.ev.state.as_str()),
         ("{session}", ctx.ev.session.as_str()),
-        ("{message}", msg.as_str()),
+        ("{message}", msg),
         ("{duration_ms}", dur.as_str()),
         ("{aggregate}", ctx.agg.state),
         ("{config}", cfg.as_str()),
-    ] {
-        s = s.replace(k, v);
+    ];
+    let mut out = String::with_capacity(tpl.len());
+    let mut rest = tpl;
+    while let Some(pos) = rest.find('{') {
+        out.push_str(&rest[..pos]);
+        let tail = &rest[pos..];
+        if let Some((key, value)) = pairs.iter().find(|(k, _)| tail.starts_with(*k)) {
+            out.push_str(value);
+            rest = &tail[key.len()..];
+        } else {
+            out.push('{');
+            rest = &tail[1..];
+        }
     }
-    s
+    out.push_str(rest);
+    out
 }
 
 /// Run one output spec such as `sound:~/chime.wav`. Returns a one-line description.
@@ -68,6 +87,7 @@ pub fn dispatch(spec: &str, ctx: &Ctx, dry: bool) -> Result<String, String> {
                 "event": ctx.ev,
                 "sessions": ctx.agg.sessions,
             });
+            let bytes = serde_json::to_vec_pretty(&body).unwrap_or_default();
             if dry {
                 return Ok(format!("would write status file: {}", path.display()));
             }
@@ -76,7 +96,7 @@ pub fn dispatch(spec: &str, ctx: &Ctx, dry: bool) -> Result<String, String> {
                     let _ = std::fs::create_dir_all(parent);
                 }
             }
-            std::fs::write(&path, serde_json::to_vec_pretty(&body).unwrap_or_default())
+            crate::event::write_atomic(&path, &bytes)
                 .map_err(|e| format!("file {}: {e}", path.display()))?;
             Ok(format!("file: {}", path.display()))
         }
@@ -245,6 +265,8 @@ fn notify(title: &str, text: &str) -> Result<(), String> {
 ///   osc:progress  Windows Terminal / WezTerm / Ghostty tab progress (OSC 9;4)
 ///   osc:notify    terminals that understand OSC 777 notifications
 /// Only written when stdout is a real terminal, so hook runs never leak escape bytes.
+/// Event fields are stripped of control characters and capped so agent output cannot
+/// terminate the OSC sequence early or inject terminal escapes.
 fn osc(rest: &str, ctx: &Ctx, dry: bool) -> Result<String, String> {
     use std::io::{IsTerminal, Write};
     let mode = if rest.is_empty() { "progress" } else { rest };
@@ -255,15 +277,19 @@ fn osc(rest: &str, ctx: &Ctx, dry: bool) -> Result<String, String> {
             State::Error => "\x1b]9;4;2;100\x07".to_string(), // error at 100%
             State::Done => "\x1b]9;4;0\x07".to_string(),    // clear
         },
-        "notify" | "777" => format!(
-            "\x1b]777;notify;tring · {};{}\x07",
-            ctx.ev.agent,
-            ctx.ev.message.clone().unwrap_or_else(|| format!(
-                "{}: {}",
-                ctx.ev.agent,
-                ctx.ev.state.as_str()
-            ))
-        ),
+        "notify" | "777" => {
+            let title = format!("tring · {}", ctx.ev.agent);
+            let body = ctx
+                .ev
+                .message
+                .clone()
+                .unwrap_or_else(|| format!("{}: {}", ctx.ev.agent, ctx.ev.state.as_str()));
+            format!(
+                "\x1b]777;notify;{};{}\x07",
+                osc_field(&title),
+                osc_field(&body)
+            )
+        }
         other => {
             return Err(format!(
                 "unknown osc mode `{other}` (use osc:progress or osc:notify)"
@@ -281,6 +307,10 @@ fn osc(rest: &str, ctx: &Ctx, dry: bool) -> Result<String, String> {
         .map_err(|e| format!("osc: {e}"))?;
     out.flush().ok();
     Ok(format!("osc: {mode}"))
+}
+
+fn osc_field(s: &str) -> String {
+    sanitize_terminal(s).chars().take(200).collect()
 }
 
 fn run_shell(cmd: &str, ctx: &Ctx) -> Result<(), String> {
@@ -402,4 +432,34 @@ fn serial(rest: &str, ctx: &Ctx, dry: bool) -> Result<String, String> {
 #[cfg(not(feature = "serial"))]
 fn serial(_rest: &str, _ctx: &Ctx, _dry: bool) -> Result<String, String> {
     Err("serial output needs the `serial` cargo feature (rebuild with --features serial)".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminal_sanitizer_strips_control_characters() {
+        let cleaned = sanitize_terminal("a\x1b]0;bad\x07b\nc");
+        assert_eq!(cleaned, "a ]0;bad b c");
+        assert!(!cleaned.chars().any(|c| c.is_control()));
+    }
+
+    #[test]
+    fn osc_field_caps_length() {
+        assert_eq!(osc_field(&"x".repeat(500)).chars().count(), 200);
+    }
+
+    #[test]
+    fn expand_does_not_reprocess_substituted_values() {
+        let mut ev = Event::new("a".into(), "s".into(), State::Done);
+        ev.message = Some("{config} {state} {agent}".into());
+        let agg = Aggregate {
+            state: "done",
+            sessions: vec![],
+        };
+        let ctx = Ctx { ev: &ev, agg: &agg };
+        let out = expand("{message} | {state}", &ctx);
+        assert_eq!(out, "{config} {state} {agent} | done");
+    }
 }

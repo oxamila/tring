@@ -7,6 +7,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-19
+
+### Fixed
+
+- Hook-style `tring event` runs now exit 0 and print a short error even when the config is
+  invalid or unreadable, so a local config mistake cannot fail the agent. `doctor` and
+  `status` still report config errors; unknown rule `on = "..."` states are now rejected
+  instead of silently never matching.
+- Template placeholders are expanded in one pass, so `{config}` or `{agent}` inside an event
+  message stays literal instead of being expanded again into paths or fields.
+- `tring run --dry-run` no longer executes the wrapped command; it prints planned outputs and
+  the command only.
+- Terminal-facing text (`osc:`, `status`, `--dry-run`) strips control characters, and OSC
+  fields are capped in length, so agent-supplied messages cannot inject terminal escapes.
+- Session and `file:` status writes use a temp file + rename to avoid readers seeing partial
+  JSON.
+- `tring init cursor` (and windsurf/copilot/vscode) no longer describes `tring watch` as a
+  planned roadmap item.
+- npm staging no longer falls back to the host binary when staging another target, and the
+  release workflow now verifies every `optionalDependencies` version matches the release.
+
 ## [0.1.3] - 2026-12-19
 
 ### Fixed
@@ -64,7 +85,8 @@ First public release.
 - CI on Linux, Windows and macOS: secret scan, `rustfmt`, `clippy -D warnings`, release-mode tests;
   tag-driven release workflow producing archives and `SHA256SUMS.txt`.
 
-[Unreleased]: https://github.com/oxamila/tring/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/oxamila/tring/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/oxamila/tring/releases/tag/v0.1.4
 [0.1.3]: https://github.com/oxamila/tring/releases/tag/v0.1.3
 [0.1.2]: https://github.com/oxamila/tring/releases/tag/v0.1.2
 [0.1.1]: https://github.com/oxamila/tring/releases/tag/v0.1.1

@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::paths;
@@ -89,22 +89,26 @@ fn session_path(session: &str) -> PathBuf {
     paths::sessions_dir().join(format!("{}.json", sanitize(session)))
 }
 
+/// Write via a per-process temp file + rename so concurrent readers never see partial JSON.
+/// Falls back to a direct write on filesystems where replace-by-rename is refused.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+    if fs::write(&tmp, bytes).is_ok() && fs::rename(&tmp, path).is_ok() {
+        return Ok(());
+    }
+    let _ = fs::remove_file(&tmp);
+    fs::write(path, bytes)
+}
+
 /// Persist this session's latest state. Best-effort: never block the agent on I/O errors.
 pub fn record(ev: &Event) {
     let dir = paths::sessions_dir();
     let _ = fs::create_dir_all(&dir);
     let path = session_path(&ev.session);
-    let body = match serde_json::to_string(ev) {
-        Ok(s) => s,
-        Err(_) => return,
+    let Ok(body) = serde_json::to_string(ev) else {
+        return;
     };
-    if fs::write(&path, body).is_err() {
-        // Fall back to a temp file + rename for runtimes that dislike in-place writes.
-        let tmp = path.with_extension("json.tmp");
-        if fs::write(&tmp, serde_json::to_vec(ev).unwrap_or_default()).is_ok() {
-            let _ = fs::rename(&tmp, &path);
-        }
-    }
+    let _ = write_atomic(&path, body.as_bytes());
 }
 
 /// State most recently recorded for a session and when (epoch ms). Used for debouncing.

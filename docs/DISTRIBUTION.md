@@ -9,8 +9,8 @@ Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`, which:
 1. Builds `tring` with `--features http,serial` for
    `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `aarch64-apple-darwin`,
    `x86_64-apple-darwin` and `x86_64-pc-windows-msvc`.
-2. Refuses to continue unless `Cargo.toml`, `npm/package.json` and the tag all carry the same
-   version.
+2. Refuses to continue unless `Cargo.toml`, `npm/package.json` (including all
+   `optionalDependencies` versions) and the tag all carry the same version.
 3. Packages `tring-X.Y.Z-<target>.tar.gz` (or `.zip` on Windows) plus per-artifact checksums.
 4. In the release job (the only job with `contents: write`), merges the checksums into
    `SHA256SUMS.txt`, verifies every archive with `sha256sum --check`, then creates the GitHub
@@ -22,7 +22,8 @@ uploads the archives as workflow artifacts only.
 
 ### Cutting a release
 
-1. Update versions in **both** `Cargo.toml` and `npm/package.json` (they must match).
+1. Update versions in **both** `Cargo.toml` and `npm/package.json` — the launcher version and
+   every `optionalDependencies` entry must match (the release workflow checks this).
 2. Move `[Unreleased]` notes in `CHANGELOG.md` under `[X.Y.Z] - YYYY-MM-DD`.
 3. Commit on a branch, open a PR, let `ci` pass, and merge (squash).
 4. Tag the merge commit and push the tag:
@@ -34,7 +35,8 @@ uploads the archives as workflow artifacts only.
 
 5. Watch **Actions → Release**. The workflow fails fast if the tag and manifests disagree or if a
    checksum does not verify.
-6. Verify the release page: five archives + `SHA256SUMS.txt`, notes generated from commits.
+6. Verify the release page: five archives + `SHA256SUMS.txt`, plus notes copied from the matching
+   `CHANGELOG.md` section (or generated from commits if that section is missing).
 
 Never move or re-push an existing tag; cut a new patch version instead.
 
