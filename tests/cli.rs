@@ -237,6 +237,10 @@ fn opencode_apply_installs_plugin_and_registers_it() {
     assert!(!src.contains("__TRING__"));
     for needle in [
         "session.step.started",
+        "session.execution.started",
+        "session.execution.succeeded",
+        "session.execution.failed",
+        "session.execution.interrupted",
         "session.idle",
         "permission.asked",
         "form.created",

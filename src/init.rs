@@ -123,10 +123,11 @@ writes ~/.config/opencode/plugins/tring/index.ts and adds that directory to the
 "plugins" array in ~/.config/opencode/opencode.jsonc (backup written first).
 It subscribes to the server event stream with ctx.event.subscribe and reports:
 
-  session.step.started / permission.replied / form.replied -> working
-  session.idle / session.status(idle)                      -> done
-  session.error / session.step.failed                      -> error
-  permission.asked / form.created                          -> waiting
+  session.execution.started / session.step.started      -> working
+  permission.replied / form.replied / form.cancelled    -> working
+  session.execution.succeeded / session.execution.interrupted / session.idle -> done
+  session.execution.failed / session.error / session.step.failed -> error
+  permission.asked / form.created                        -> waiting
 
 (plus older session.next.* / question.* names where the server uses them).
 Event fields are read from event.data.
@@ -231,6 +232,10 @@ function report(state: string, sessionID?: string) {
 function stateFor(e: AnyEvent): string | undefined {
   const type = e.type
   if (!type) return undefined
+  if (type === "session.execution.started") return "working"
+  if (type === "session.execution.succeeded") return "done"
+  if (type === "session.execution.failed") return "error"
+  if (type === "session.execution.interrupted") return "done"
   if (type === "session.step.started") return "working"
   if (type === "session.idle") return "done"
   if (type === "session.error" || type === "session.step.failed") return "error"

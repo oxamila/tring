@@ -123,9 +123,9 @@ Event mapping (OpenCode 2.x):
 
 | OpenCode event | tring state |
 | --- | --- |
-| `session.step.started`, `session.status` (`busy`/`retry`), `permission.replied`, `form.replied`, `form.cancelled` | `working` |
-| `session.idle`, `session.status` (`idle`) | `done` |
-| `session.error`, `session.step.failed` | `error` |
+| `session.execution.started`, `session.step.started`, `session.status` (`busy`/`retry`), `permission.replied`, `form.replied`, `form.cancelled` | `working` |
+| `session.execution.succeeded`, `session.execution.interrupted`, `session.idle`, `session.status` (`idle`) | `done` |
+| `session.execution.failed`, `session.error`, `session.step.failed` | `error` |
 | `permission.asked`, `form.created` | `waiting` |
 
 Older builds whose event names are `session.next.*` / `question.*` are mapped too. The plugin
