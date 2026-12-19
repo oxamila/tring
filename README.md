@@ -49,7 +49,7 @@ put `tring` (or `tring.exe`) on your `PATH`:
 ```bash
 # example: linux x64
 sha256sum --check --ignore-missing SHA256SUMS.txt
-tar -xzf tring-0.2.0-x86_64-unknown-linux-gnu.tar.gz
+tar -xzf tring-0.2.1-x86_64-unknown-linux-gnu.tar.gz
 sudo install -m 755 tring /usr/local/bin/tring
 ```
 

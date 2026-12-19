@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.2.1] - 2026-12-19
+
+### Fixed
+
+- Overlay dots now re-assert topmost z-order while visible, so always-on-top
+  fullscreen windows such as video players no longer keep covering the dots when
+  they enter the topmost band after the overlay has appeared. Truly exclusive
+  fullscreen modes can still cover topmost windows by design of the OS.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added
@@ -98,7 +109,8 @@ First public release.
 - CI on Linux, Windows and macOS: secret scan, `rustfmt`, `clippy -D warnings`, release-mode tests;
   tag-driven release workflow producing archives and `SHA256SUMS.txt`.
 
-[Unreleased]: https://github.com/oxamila/tring/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/oxamila/tring/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/oxamila/tring/releases/tag/v0.2.1
 [0.2.0]: https://github.com/oxamila/tring/releases/tag/v0.2.0
 [0.1.4]: https://github.com/oxamila/tring/releases/tag/v0.1.4
 [0.1.3]: https://github.com/oxamila/tring/releases/tag/v0.1.3

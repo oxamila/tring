@@ -707,6 +707,27 @@ impl Renderer {
         }
         Ok(())
     }
+
+    /// Re-assert topmost z-order without activating or moving the window.
+    ///
+    /// Other topmost windows (for example fullscreen video players) can enter the
+    /// topmost band after we first show; re-applying HWND_TOPMOST keeps dots above them.
+    fn reassert_topmost(&self) {
+        if !self.visible {
+            return;
+        }
+        unsafe {
+            SetWindowPos(
+                self.hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+    }
 }
 
 impl Drop for Renderer {
@@ -861,6 +882,7 @@ fn run_loop(cfg: &Config, renderer: &mut Renderer) -> Result<bool, String> {
             last_dots = dots;
             last_rect = rect;
         }
+        renderer.reassert_topmost();
         std::thread::sleep(Duration::from_millis(250));
     }
     renderer.hide();
