@@ -2,6 +2,7 @@ mod config;
 mod event;
 mod init;
 mod output;
+mod overlay;
 mod paths;
 mod watch;
 
@@ -92,6 +93,12 @@ enum Cmd {
     Doctor,
     /// Re-extract the bundled chime files into the config dir.
     Sounds,
+    /// Show status dots near the bottom-right of the desktop while sessions are active.
+    Overlay {
+        /// Suppress informational output (used when auto-started).
+        #[arg(long, hide = true)]
+        quiet: bool,
+    },
 }
 
 fn main() {
@@ -266,6 +273,7 @@ fn run(cli: Cli) -> Result<i32, String> {
         }
         Cmd::Init { target, apply } => cmd_init(target, apply),
         Cmd::Doctor => cmd_doctor(),
+        Cmd::Overlay { quiet } => overlay::run(quiet),
         Cmd::Sounds => {
             let notes = init::write_assets(false)?;
             if notes.is_empty() {
@@ -364,10 +372,23 @@ fn cmd_doctor() -> Result<i32, String> {
     #[cfg(all(unix, not(target_os = "macos")))]
     println!("platform:  linux/unix (sound via pw-play/paplay/aplay, notify via notify-send)");
     println!(
-        "features:  http={} serial={}",
+        "features:  http={} serial={} overlay={}",
         cfg!(feature = "http"),
-        cfg!(feature = "serial")
+        cfg!(feature = "serial"),
+        cfg!(feature = "overlay")
     );
+    match &cfg {
+        Ok(c) => println!(
+            "overlay:   enabled={} dot_px={} gap_px={} margin_px={} done_hold_ms={} backend={}",
+            c.overlay.enabled,
+            c.overlay.dot_px,
+            c.overlay.gap_px,
+            c.overlay.margin_px,
+            c.overlay.done_hold_ms,
+            overlay::backend_label()
+        ),
+        Err(_) => println!("overlay:   backend={}", overlay::backend_label()),
+    }
     Ok(if cfg.is_ok() { 0 } else { 1 })
 }
 
@@ -392,6 +413,8 @@ fn emit(ev: Event, dry_run: bool, force: bool) -> Result<i32, String> {
     }
     if !dry_run {
         event::record(&ev);
+        // A single overlay instance polls session files; spawn it only when needed.
+        overlay::ensure_running(&cfg);
     }
     let agg = if dry_run {
         // Build an aggregate that reflects this event even though it wasn't recorded.

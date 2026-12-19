@@ -48,7 +48,7 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y pkg-config libudev-dev
       - name: Build release binary
-        run: cargo build --release --locked --features http,serial --target ${{ matrix.target }}
+        run: cargo build --release --locked --features http,serial,overlay --target ${{ matrix.target }}
 
       - name: Verify version and package artifacts
         shell: bash

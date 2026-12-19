@@ -1,6 +1,6 @@
 [package]
 name = "tring"
-version = "0.1.4"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.75"
 description = "Coding-agent status indicator: one tiny binary that turns agent events into sound, notifications, files, webhooks and serial signals."
@@ -18,6 +18,8 @@ exclude = ["/npm", "/firmware", "/docs", "/scripts", "/.github", "/tests"]
 default = []
 http = ["dep:ureq"]
 serial = ["dep:serialport"]
+# Native always-on-top dot overlay. Windows backend today; no extra crates.
+overlay = []
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

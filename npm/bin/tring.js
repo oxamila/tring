@@ -47,7 +47,7 @@ function resolveBinary(name) {
 if (!pkg) {
   console.error(
     `tring: unsupported platform ${key}.\n` +
-      `Build from source instead: cargo build --release --features http,serial`
+      `Build from source instead: cargo build --release --features http,serial,overlay`
   );
   process.exit(1);
 }
