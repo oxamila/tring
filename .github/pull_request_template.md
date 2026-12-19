@@ -16,8 +16,8 @@
 
 ```text
 cargo fmt --all -- --check
-cargo clippy --all-targets --features http,serial -- -D warnings
-cargo test --release --features http,serial
+cargo clippy --all-targets --features http,serial,overlay -- -D warnings
+cargo test --release --features http,serial,overlay
 ```
 
 ## Checklist

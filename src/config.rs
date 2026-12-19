@@ -4,13 +4,57 @@ use crate::paths;
 
 pub const DEFAULT_STALE_SECS: u64 = 900;
 pub const DEFAULT_DEBOUNCE_MS: u64 = 1500;
+pub const DEFAULT_OVERLAY_DOT_PX: u32 = 12;
+pub const DEFAULT_OVERLAY_GAP_PX: u32 = 6;
+pub const DEFAULT_OVERLAY_MARGIN_PX: u32 = 16;
+pub const DEFAULT_OVERLAY_DONE_HOLD_MS: u64 = 8000;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Config {
     #[serde(default)]
     pub general: General,
     #[serde(default)]
+    pub overlay: OverlayConfig,
+    #[serde(default)]
     pub rule: Vec<Rule>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct OverlayConfig {
+    /// Auto-start the dot overlay from events and allow `tring overlay` to run.
+    pub enabled: bool,
+    /// Dot diameter in logical pixels at 96 DPI.
+    pub dot_px: u32,
+    /// Space between dots in logical pixels at 96 DPI.
+    pub gap_px: u32,
+    /// Margin from the bottom and right edges of the primary work area.
+    pub margin_px: u32,
+    /// How long a freshly finished session keeps its green dot.
+    pub done_hold_ms: u64,
+}
+
+impl Default for OverlayConfig {
+    fn default() -> Self {
+        OverlayConfig {
+            enabled: true,
+            dot_px: DEFAULT_OVERLAY_DOT_PX,
+            gap_px: DEFAULT_OVERLAY_GAP_PX,
+            margin_px: DEFAULT_OVERLAY_MARGIN_PX,
+            done_hold_ms: DEFAULT_OVERLAY_DONE_HOLD_MS,
+        }
+    }
+}
+
+impl OverlayConfig {
+    /// Keep hand-edited values within sane bounds without rejecting the whole config.
+    pub fn sanitized(mut self) -> Self {
+        self.dot_px = self.dot_px.clamp(4, 64);
+        self.gap_px = self.gap_px.min(64);
+        self.margin_px = self.margin_px.min(256);
+        self.done_hold_ms = self.done_hold_ms.min(3_600_000);
+        self
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -57,6 +101,7 @@ impl Config {
                 let mut c = toml::from_str::<Config>(&text)
                     .map_err(|e| format!("invalid config at {}: {e}", path.display()))?;
                 c.general.stale_after_secs = c.general.stale_after_secs.max(1);
+                c.overlay = c.overlay.sanitized();
                 for (i, rule) in c.rule.iter().enumerate() {
                     if !matches!(
                         rule.on.as_str(),
@@ -86,6 +131,7 @@ impl Config {
         };
         Config {
             general: General::default(),
+            overlay: OverlayConfig::default(),
             rule: vec![
                 Rule {
                     on: "done".into(),
@@ -133,6 +179,15 @@ stale_after_secs = 900
 # Repeated identical events for one session inside this window are recorded but not re-run.
 # Agents (and `watch` / plugins) can fire many "working" signals per second.
 debounce_ms = 1500
+
+[overlay]
+# Always-on-top status dots near the bottom-right of the primary display (Windows backend).
+# Requires a build with the `overlay` cargo feature (`--features overlay`).
+enabled = true
+dot_px = 12
+gap_px = 6
+margin_px = 16
+done_hold_ms = 8000
 
 [[rule]]
 on = "done"

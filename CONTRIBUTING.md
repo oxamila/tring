@@ -23,8 +23,8 @@ maintainer (`@oxamila`) is the only reviewer and the only person who merges.
 ```bash
 git clone https://github.com/oxamila/tring.git
 cd tring
-cargo build --release --features http,serial
-cargo test --release --features http,serial
+cargo build --release --features http,serial,overlay
+cargo test --release --features http,serial,overlay
 ```
 
 To try your build without touching your real setup, point the binary at a sandbox:
@@ -42,8 +42,8 @@ CI runs these on Linux, Windows and macOS; run them locally first:
 
 ```bash
 cargo fmt --all -- --check
-cargo clippy --all-targets --features http,serial -- -D warnings
-cargo test --release --features http,serial
+cargo clippy --all-targets --features http,serial,overlay -- -D warnings
+cargo test --release --features http,serial,overlay
 ```
 
 - One focused change per PR; link the issue it fixes if there is one.

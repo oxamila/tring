@@ -70,7 +70,7 @@ const src = fs.existsSync(built)
     ? builtFallback
     : null;
 if (!src) {
-  console.error(`Missing binary. Build it first:\n  cargo build --release --features http,serial --target ${t.triple}`);
+  console.error(`Missing binary. Build it first:\n  cargo build --release --features http,serial,overlay --target ${t.triple}`);
   process.exit(1);
 }
 

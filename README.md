@@ -10,8 +10,9 @@ Your agent calls `tring` when it starts, needs input, finishes or fails. tring t
 chime, a desktop notification, a phone push, a status file, a webhook, a shell command — or a line
 on a serial port so an ESP32 can light up an LED.
 
-One small static binary. No daemon. No runtime. No GUI. It starts in a few milliseconds, does its
-job, and exits.
+One small static binary. No daemon. No runtime. No GUI toolkit dependency. It starts in a few
+milliseconds, does its job, and exits. An optional `overlay` feature can show always-on-top status
+dots on Windows without becoming a permanent background service.
 
 ```text
 agent hook ──► tring event done ──► rules ──┬─► sound:chime.wav
@@ -48,7 +49,7 @@ put `tring` (or `tring.exe`) on your `PATH`:
 ```bash
 # example: linux x64
 sha256sum --check --ignore-missing SHA256SUMS.txt
-tar -xzf tring-0.1.4-x86_64-unknown-linux-gnu.tar.gz
+tar -xzf tring-0.2.0-x86_64-unknown-linux-gnu.tar.gz
 sudo install -m 755 tring /usr/local/bin/tring
 ```
 
@@ -60,13 +61,15 @@ Archives: `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-apple
 Rust 1.75 or newer:
 
 ```bash
-cargo install --git https://github.com/oxamila/tring --features http,serial
+cargo install --git https://github.com/oxamila/tring --features http,serial,overlay
 # or, in a clone:
-cargo build --release --features http,serial
+cargo build --release --features http,serial,overlay
 ```
 
-`http` adds `webhook:` and `ntfy:` outputs; `serial` adds the USB-serial output. Both are optional
-so a minimal build stays small (`--no-default-features` is the default build).
+`http` adds `webhook:` and `ntfy:` outputs; `serial` adds the USB-serial output; `overlay` adds the
+Windows always-on-top dot overlay. All are optional so a minimal build stays small
+(`--no-default-features` is the default build). On non-Windows targets the `overlay` feature
+compiles cleanly but has no backend yet.
 
 ### Package managers (npm, Bun, pnpm)
 
@@ -117,7 +120,7 @@ tring run --agent aider -- aider --message "fix the tests"
 `tring init opencode --apply` writes `~/.config/opencode/plugins/tring/index.ts` (a plain
 `{ id, setup }` object, no imports from OpenCode packages) and appends that directory to `plugins`
 in `~/.config/opencode/opencode.jsonc`. If the JSONC file contains comments and cannot be parsed
-as JSON, tring leaves it untouched and prints the line to add. Event mapping:
+as JSON, tring leaves it untouched and prints the line to add.
 
 Event mapping (OpenCode 2.x):
 
@@ -157,6 +160,7 @@ they exist.
 | `tring run --agent X -- <command...>` | Wrap any process: emits `working`, then `done` or `error` with exit code and duration. Propagates the child's exit code. With `--dry-run`, prints planned outputs and the command without executing it. |
 | `tring watch [--interval-ms 2000] [--once]` | Poll the process table for known agents and report start/finish. |
 | `tring status [--json]` | Aggregate state plus per-session detail. |
+| `tring overlay` | Run the Windows status-dot overlay until no visible sessions remain. |
 | `tring test` | Sample `done` event. |
 | `tring init [target] [--apply]` | Print or install integration snippets and configuration. |
 | `tring doctor` | Environment and config check. |
@@ -173,6 +177,13 @@ they exist.
 stale_after_secs = 900
 # Repeated identical events for one session inside this window are recorded but not re-run.
 debounce_ms = 1500
+
+[overlay]
+enabled = true        # auto-start dots from events (Windows build with `overlay` feature)
+dot_px = 12           # logical dot diameter at 96 DPI
+gap_px = 6            # space between dots
+margin_px = 16        # distance from the bottom/right of the primary work area
+done_hold_ms = 8000   # how long a finished session keeps its green dot
 
 [[rule]]
 on = "done"                     # working | waiting | done | error | *
@@ -230,6 +241,31 @@ else idle
 Sessions older than `stale_after_secs` drop out, so a killed agent cannot leave a stuck "working"
 light forever. `tring status --json` is machine-readable for a status bar, tmux, or a tiny web page.
 
+### Desktop dot overlay (Windows)
+
+Builds with `--features overlay` (including the release archives) show one dot per active session
+near the bottom-right of the primary monitor's work area, above the taskbar:
+
+| State | Dot | Visibility |
+| --- | --- | --- |
+| `working` | blue | while the session is not stale |
+| `waiting` | amber | while the session is not stale |
+| `error` | red | while the session is not stale |
+| `done` | green | for `done_hold_ms` (default 8 s), then disappears |
+
+The overlay reads the same session JSON files as `tring status`; no extra agent integration is
+needed. Dots are arranged in a compact row with stable ordering, scale with display DPI, and have a
+contrasting ring so they remain visible over light and dark windows. The window is transparent,
+borderless, always-on-top, click-through, non-activating and hidden from the taskbar, so it never
+steals focus or blocks clicks. Exclusive-fullscreen games can still cover any topmost window; that
+is an operating-system limitation.
+
+The first event auto-starts one overlay process (a Windows named mutex prevents duplicates), and
+the process exits automatically once no dots remain. `tring overlay` runs it manually; it exits
+when there is nothing to show. Set `TRING_NO_OVERLAY=1` to disable auto-start. The backend is
+Windows-native today; macOS and Linux builds compile the feature as an unavailable stub. `tring
+doctor` reports the feature, backend and `[overlay]` settings.
+
 ## Hardware: ESP32 over USB serial
 
 No custom protocol, no drivers. Flash
@@ -271,8 +307,8 @@ opening a PR. Releases are cut from `v*` tags — see [docs/DISTRIBUTION.md](doc
 
 ```bash
 cargo fmt --all -- --check
-cargo clippy --all-targets --features http,serial -- -D warnings
-cargo test --release --features http,serial
+cargo clippy --all-targets --features http,serial,overlay -- -D warnings
+cargo test --release --features http,serial,overlay
 ```
 
 ## License

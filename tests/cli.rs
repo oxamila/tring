@@ -16,6 +16,8 @@ fn tring(dir: &Path) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_tring"));
     c.env("TRING_CONFIG_DIR", dir.join("config"));
     c.env("TRING_STATE_DIR", dir.join("state"));
+    // Keep integration tests from spawning the desktop overlay on Windows.
+    c.env("TRING_NO_OVERLAY", "1");
     c
 }
 
@@ -292,6 +294,50 @@ fn terminal_output_sanitizes_event_fields() {
     let so = stdout_of(&st);
     assert!(!so.contains('\x1b'), "{so:?}");
     assert!(!so.contains('\x07'), "{so:?}");
+}
+
+#[test]
+fn doctor_reports_overlay_config() {
+    let d = sandbox("overlay-doctor");
+    write_config(
+        &d,
+        "[overlay]\nenabled = false\ndot_px = 18\ngap_px = 4\nmargin_px = 20\ndone_hold_ms = 500\n",
+    );
+    let out = tring(&d).args(["doctor"]).output().unwrap();
+    assert!(out.status.success());
+    let so = stdout_of(&out);
+    assert!(
+        so.contains(
+            "overlay:   enabled=false dot_px=18 gap_px=4 margin_px=20 done_hold_ms=500 backend="
+        ),
+        "{so}"
+    );
+    assert!(
+        so.contains(&format!("overlay={}", cfg!(feature = "overlay"))),
+        "{so}"
+    );
+}
+
+#[test]
+fn overlay_command_without_usable_backend_is_explained() {
+    let d = sandbox("overlay-cmd");
+    write_config(&d, "[overlay]\nenabled = false\n");
+    let out = tring(&d).args(["overlay"]).output().unwrap();
+    #[cfg(all(feature = "overlay", windows))]
+    {
+        assert!(out.status.success());
+        assert!(stdout_of(&out).contains("disabled"), "{}", stdout_of(&out));
+    }
+    #[cfg(not(all(feature = "overlay", windows)))]
+    {
+        assert_eq!(out.status.code(), Some(1));
+        let err = String::from_utf8_lossy(&out.stderr);
+        if cfg!(feature = "overlay") {
+            assert!(err.contains("Windows only"), "{err}");
+        } else {
+            assert!(err.contains("cargo feature"), "{err}");
+        }
+    }
 }
 
 #[test]

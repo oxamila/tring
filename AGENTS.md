@@ -42,8 +42,8 @@ Run and make pass (CI runs the same commands on Linux, Windows and macOS):
 
 ```bash
 cargo fmt --all -- --check
-cargo clippy --all-targets --features http,serial -- -D warnings
-cargo test --release --features http,serial
+cargo clippy --all-targets --features http,serial,overlay -- -D warnings
+cargo test --release --features http,serial,overlay
 ```
 
 Also:
@@ -89,6 +89,7 @@ Also:
 | `src/config.rs` | TOML config, rules, built-in default config |
 | `src/event.rs` | Event/State model, session store, aggregate folding |
 | `src/output.rs` | Output dispatch: sound, notify, file, exec, osc, webhook, ntfy, serial |
+| `src/overlay.rs` | Overlay state snapshot, colors, layout model; Windows backend in `src/overlay/win.rs` |
 | `src/init.rs` | `init` snippets, Claude settings merge, OpenCode plugin install |
 | `src/watch.rs` | Process-table polling (`tring watch`) |
 | `tests/cli.rs` | End-to-end tests against the compiled binary |
