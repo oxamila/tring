@@ -7,6 +7,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-19
+
+### Fixed
+
+- OpenCode plugin now maps `session.execution.started` to `working`,
+  `session.execution.succeeded` / `session.execution.interrupted` to `done`, and
+  `session.execution.failed` to `error`. OpenCode 2.6.4 marks the end of a turn with
+  `session.execution.succeeded` and does not always emit `session.idle` or
+  `session.status(idle)`, so the completion sound was never triggered.
+
 ## [0.1.2] - 2026-12-19
 
 ### Fixed
@@ -54,7 +64,8 @@ First public release.
 - CI on Linux, Windows and macOS: secret scan, `rustfmt`, `clippy -D warnings`, release-mode tests;
   tag-driven release workflow producing archives and `SHA256SUMS.txt`.
 
-[Unreleased]: https://github.com/oxamila/tring/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/oxamila/tring/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/oxamila/tring/releases/tag/v0.1.3
 [0.1.2]: https://github.com/oxamila/tring/releases/tag/v0.1.2
 [0.1.1]: https://github.com/oxamila/tring/releases/tag/v0.1.1
 [0.1.0]: https://github.com/oxamila/tring/releases/tag/v0.1.0
