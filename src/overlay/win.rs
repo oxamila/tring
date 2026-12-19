@@ -754,17 +754,6 @@ fn coverage(dist: f32, radius: f32) -> f32 {
     (radius - dist + 0.5).clamp(0.0, 1.0)
 }
 
-fn blend_over(dst: &mut [f32; 4], red: f32, green: f32, blue: f32, alpha: f32) {
-    if alpha <= 0.0 {
-        return;
-    }
-    let inv = 1.0 - alpha;
-    dst[0] = red * alpha + dst[0] * inv;
-    dst[1] = green * alpha + dst[1] * inv;
-    dst[2] = blue * alpha + dst[2] * inv;
-    dst[3] = alpha + dst[3] * inv;
-}
-
 fn draw_dot(
     pixels: &mut [u8],
     width: usize,
@@ -774,43 +763,32 @@ fn draw_dot(
     diameter: f32,
     color: Color,
 ) {
-    let r_outer = (diameter / 2.0).max(0.5);
-    let dark_width = (diameter * 0.06).clamp(0.6, 1.5);
-    let ring_width = (diameter * 0.13).clamp(1.0, 3.0);
-    let r_white = (r_outer - dark_width).max(0.0);
-    let r_core = (r_white - ring_width).max(0.0);
-
-    let x0 = ((cx - r_outer - 1.0).floor() as i32).max(0);
-    let y0 = ((cy - r_outer - 1.0).floor() as i32).max(0);
-    let x1 = ((cx + r_outer + 1.0).ceil() as i32).min(width as i32 - 1);
-    let y1 = ((cy + r_outer + 1.0).ceil() as i32).min(height as i32 - 1);
+    let radius = (diameter / 2.0).max(0.5);
+    let x0 = ((cx - radius - 1.0).floor() as i32).max(0);
+    let y0 = ((cy - radius - 1.0).floor() as i32).max(0);
+    let x1 = ((cx + radius + 1.0).ceil() as i32).min(width as i32 - 1);
+    let y1 = ((cy + radius + 1.0).ceil() as i32).min(height as i32 - 1);
     if x1 < x0 || y1 < y0 {
         return;
     }
-    let cr = color.r as f32 / 255.0;
-    let cg = color.g as f32 / 255.0;
-    let cb = color.b as f32 / 255.0;
+    let red = color.r as f32;
+    let green = color.g as f32;
+    let blue = color.b as f32;
 
     for y in y0..=y1 {
         for x in x0..=x1 {
             let dx = x as f32 + 0.5 - cx;
             let dy = y as f32 + 0.5 - cy;
             let dist = (dx * dx + dy * dy).sqrt();
-            if dist > r_outer + 0.5 {
+            let alpha = coverage(dist, radius);
+            if alpha <= 0.0 {
                 continue;
             }
-            let dark = coverage(dist, r_outer);
-            let white = coverage(dist, r_white);
-            let core = coverage(dist, r_core);
-            let mut out = [0.0f32; 4];
-            blend_over(&mut out, 0.0, 0.0, 0.0, 0.55 * dark);
-            blend_over(&mut out, 1.0, 1.0, 1.0, white);
-            blend_over(&mut out, cr, cg, cb, core);
             let idx = (y as usize * width + x as usize) * 4;
-            pixels[idx] = (out[2] * 255.0).round().clamp(0.0, 255.0) as u8;
-            pixels[idx + 1] = (out[1] * 255.0).round().clamp(0.0, 255.0) as u8;
-            pixels[idx + 2] = (out[0] * 255.0).round().clamp(0.0, 255.0) as u8;
-            pixels[idx + 3] = (out[3] * 255.0).round().clamp(0.0, 255.0) as u8;
+            pixels[idx] = (blue * alpha).round().clamp(0.0, 255.0) as u8;
+            pixels[idx + 1] = (green * alpha).round().clamp(0.0, 255.0) as u8;
+            pixels[idx + 2] = (red * alpha).round().clamp(0.0, 255.0) as u8;
+            pixels[idx + 3] = (alpha * 255.0).round().clamp(0.0, 255.0) as u8;
         }
     }
 }
@@ -965,6 +943,33 @@ mod tests {
             }
         }
         assert!(partial, "edge pixels should be anti-aliased");
+    }
+
+    #[test]
+    fn dot_is_a_plain_colored_disc_without_outline() {
+        let size = 18usize;
+        let mut pixels = vec![0u8; size * size * 4];
+        draw_dot(
+            &mut pixels,
+            size,
+            size,
+            9.0,
+            9.0,
+            18.0,
+            Color {
+                r: 59,
+                g: 130,
+                b: 246,
+            },
+        );
+        // Previously this radius was the white outline ring; it must now stay state-colored.
+        let idx = (8 * size + 15) * 4;
+        assert_eq!(&pixels[idx..idx + 4], &[246, 130, 59, 255]);
+        for pixel in pixels.chunks_exact(4) {
+            if pixel[3] == 255 {
+                assert_eq!(&pixel[..3], &[246, 130, 59]);
+            }
+        }
     }
 
     #[test]

@@ -1,6 +1,6 @@
 {
   "name": "tring",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Tiny status indicator for any coding agent: sound, notifications, phone push, webhooks and serial/USB signals.",
   "license": "MIT",
   "author": "oxamila",
@@ -32,10 +32,10 @@
     "node": ">=18"
   },
   "optionalDependencies": {
-    "@oxamila/tring-win32-x64": "0.2.1",
-    "@oxamila/tring-darwin-x64": "0.2.1",
-    "@oxamila/tring-darwin-arm64": "0.2.1",
-    "@oxamila/tring-linux-x64": "0.2.1",
-    "@oxamila/tring-linux-arm64": "0.2.1"
+    "@oxamila/tring-win32-x64": "0.2.2",
+    "@oxamila/tring-darwin-x64": "0.2.2",
+    "@oxamila/tring-darwin-arm64": "0.2.2",
+    "@oxamila/tring-linux-x64": "0.2.2",
+    "@oxamila/tring-linux-arm64": "0.2.2"
   }
 }
