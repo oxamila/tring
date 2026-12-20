@@ -428,7 +428,7 @@ fn coverage(size: u32, x: u32, y: u32) -> f32 {
 }
 
 /// Straight-alpha RGBA icon for `tray-icon` (Windows/macOS).
-#[cfg(feature = "tray")]
+#[cfg(all(feature = "tray", any(windows, target_os = "macos")))]
 pub fn icon_rgba(size: u32) -> Vec<u8> {
     let mut data = vec![0u8; (size * size * 4) as usize];
     for y in 0..size {
@@ -471,11 +471,22 @@ mod tests {
 
     #[test]
     fn icon_has_visible_center_and_transparent_corner() {
-        let rgba = icon_rgba(32);
-        assert_eq!(rgba.len(), 32 * 32 * 4);
-        let center = ((16 * 32 + 16) * 4) as usize;
-        assert!(rgba[center + 3] > 200);
-        assert_eq!(rgba[3], 0);
+        let size = ICON_SIZE as usize;
+        let center = ((size / 2) * size + size / 2) * 4;
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            let rgba = icon_rgba(ICON_SIZE);
+            assert_eq!(rgba.len(), size * size * 4);
+            assert!(rgba[center + 3] > 200);
+            assert_eq!(rgba[3], 0);
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            let argb = icon_argb(ICON_SIZE);
+            assert_eq!(argb.len(), size * size * 4);
+            assert!(argb[center] > 200);
+            assert_eq!(argb[3], 0);
+        }
     }
 
     #[test]
