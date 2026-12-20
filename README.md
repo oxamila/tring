@@ -174,9 +174,8 @@ they exist.
 | `tring run --agent X -- <command...>` | Wrap any process: emits `working`, then `done` or `error` with exit code and duration. Propagates the child's exit code. With `--dry-run`, prints planned outputs and the command without executing it. |
 | `tring watch [--interval-ms 2000] [--once]` | Poll the process table for known agents and report start/finish. |
 | `tring status [--json]` | Aggregate state plus per-session detail. |
-| `tring overlay` | Run the always-on-top status-dot overlay until no visible sessions remain. |
 | `tring clear [--agent X] [--session S] [--from-stdin]` | Remove recorded session state so stuck overlay dots disappear immediately (all sessions when no filter is given). |
-| `tring overlay` | Run the Windows status-dot overlay until no visible sessions remain. |
+| `tring overlay` | Run the always-on-top status-dot overlay until no visible sessions remain. |
 | `tring test` | Sample `done` event. |
 | `tring init [target] [--apply]` | Print or install integration snippets and configuration. |
 | `tring doctor` | Environment and config check. |
