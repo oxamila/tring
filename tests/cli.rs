@@ -306,6 +306,149 @@ fn invalid_rule_is_reported_and_hook_still_exits_zero() {
 }
 
 #[test]
+fn clear_removes_matching_session_state() {
+    let d = sandbox("clear");
+    write_config(&d, "[general]\n");
+    for (agent, session, state) in [
+        ("claude", "s1", "working"),
+        ("claude", "s2", "waiting"),
+        ("codex", "s3", "working"),
+    ] {
+        let out = tring(&d)
+            .args(["event", state, "--agent", agent, "--session", session])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+    }
+    let out = tring(&d)
+        .args(["clear", "--session", "s1"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(
+        stdout_of(&out).contains("cleared 1 session"),
+        "{}",
+        stdout_of(&out)
+    );
+
+    let out = tring(&d)
+        .args(["clear", "--agent", "claude"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(
+        stdout_of(&out).contains("cleared 1 session"),
+        "{}",
+        stdout_of(&out)
+    );
+
+    let out = tring(&d).args(["clear"]).output().unwrap();
+    assert!(out.status.success());
+    assert!(
+        stdout_of(&out).contains("cleared 1 session"),
+        "{}",
+        stdout_of(&out)
+    );
+
+    let st = tring(&d).args(["status", "--json"]).output().unwrap();
+    let v: serde_json::Value = serde_json::from_str(&stdout_of(&st)).unwrap();
+    assert_eq!(v["state"], "idle");
+    assert!(v["sessions"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn clear_from_stdin_only_removes_that_session() {
+    let d = sandbox("clear-stdin");
+    write_config(&d, "[general]\n");
+    for session in ["keep", "drop"] {
+        let out = tring(&d)
+            .args([
+                "event",
+                "working",
+                "--agent",
+                "claude",
+                "--session",
+                session,
+            ])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+    }
+    // Hook input without a session_id must not clear everything.
+    let mut child = tring(&d)
+        .args(["clear", "--from-stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.as_mut().unwrap().write_all(b"{}").unwrap();
+    assert!(child.wait_with_output().unwrap().status.success());
+    let st = tring(&d).args(["status", "--json"]).output().unwrap();
+    let v: serde_json::Value = serde_json::from_str(&stdout_of(&st)).unwrap();
+    assert_eq!(v["sessions"].as_array().unwrap().len(), 2);
+
+    let mut child = tring(&d)
+        .args(["clear", "--from-stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(br#"{"session_id":"drop","hook_event_name":"SessionEnd"}"#)
+        .unwrap();
+    assert!(child.wait_with_output().unwrap().status.success());
+    let st = tring(&d).args(["status", "--json"]).output().unwrap();
+    let v: serde_json::Value = serde_json::from_str(&stdout_of(&st)).unwrap();
+    let sessions = v["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0]["session"], "keep");
+}
+
+#[test]
+fn claude_apply_wires_failure_interrupt_and_session_end_hooks() {
+    let d = sandbox("claude-hooks");
+    let home = d.join("home");
+    fs::create_dir_all(&home).unwrap();
+    let out = tring(&d)
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .args(["init", "claude", "--apply"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let settings = home.join(".claude").join("settings.json");
+    let cfg: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
+    let hooks = cfg["hooks"].as_object().unwrap();
+    for event in [
+        "UserPromptSubmit",
+        "Notification",
+        "Stop",
+        "StopFailure",
+        "Interrupt",
+        "SessionEnd",
+    ] {
+        assert!(hooks.contains_key(event), "missing {event} hook");
+    }
+    let command = |event: &str| -> String {
+        hooks[event][0]["hooks"][0]["command"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert!(command("StopFailure").contains("event error --agent claude --from-stdin"));
+    assert!(command("Interrupt").contains("event done --agent claude --from-stdin"));
+    assert!(command("SessionEnd").contains("clear --from-stdin"));
+}
+
+#[test]
 fn run_dry_run_does_not_execute_the_command() {
     let d = sandbox("run-dry");
     write_config(&d, "[general]\n");
@@ -394,6 +537,14 @@ fn doctor_reports_overlay_config() {
         so.contains(&format!("overlay={}", cfg!(feature = "overlay"))),
         "{so}"
     );
+    #[cfg(not(feature = "overlay"))]
+    assert!(so.contains("backend=not built"), "{so}");
+    #[cfg(all(feature = "overlay", windows))]
+    assert!(so.contains("backend=windows native"), "{so}");
+    #[cfg(all(feature = "overlay", target_os = "macos"))]
+    assert!(so.contains("backend=macOS native (AppKit)"), "{so}");
+    #[cfg(all(feature = "overlay", all(unix, not(target_os = "macos"))))]
+    assert!(so.contains("backend=X11/XWayland native"), "{so}");
 }
 
 #[test]
@@ -401,17 +552,17 @@ fn overlay_command_without_usable_backend_is_explained() {
     let d = sandbox("overlay-cmd");
     write_config(&d, "[overlay]\nenabled = false\n");
     let out = tring(&d).args(["overlay"]).output().unwrap();
-    #[cfg(all(feature = "overlay", windows))]
+    #[cfg(all(feature = "overlay", any(windows, unix)))]
     {
         assert!(out.status.success());
         assert!(stdout_of(&out).contains("disabled"), "{}", stdout_of(&out));
     }
-    #[cfg(not(all(feature = "overlay", windows)))]
+    #[cfg(not(all(feature = "overlay", any(windows, unix))))]
     {
         assert_eq!(out.status.code(), Some(1));
         let err = String::from_utf8_lossy(&out.stderr);
         if cfg!(feature = "overlay") {
-            assert!(err.contains("Windows only"), "{err}");
+            assert!(err.contains("no native backend"), "{err}");
         } else {
             assert!(err.contains("cargo feature"), "{err}");
         }

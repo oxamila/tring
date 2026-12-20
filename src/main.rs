@@ -76,6 +76,18 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Remove recorded session state so stuck overlay dots disappear.
+    Clear {
+        /// Only clear sessions for this agent.
+        #[arg(long)]
+        agent: Option<String>,
+        /// Only clear this session.
+        #[arg(long)]
+        session: Option<String>,
+        /// Read the agent's hook JSON from stdin and clear its `session_id`.
+        #[arg(long)]
+        from_stdin: bool,
+    },
     /// Fire a sample `done` event to verify the setup.
     Test {
         #[arg(long)]
@@ -128,21 +140,8 @@ fn run(cli: Cli) -> Result<i32, String> {
                 format!("unknown state `{state}` (use working|waiting|done|error)")
             })?;
             let mut session = session;
-            if from_stdin {
-                let mut buf = String::new();
-                let _ = std::io::stdin().read_to_string(&mut buf);
-                if session.is_none() {
-                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&buf) {
-                        for key in ["session_id", "sessionId", "conversation_id", "taskId"] {
-                            if let Some(s) = v.get(key).and_then(|s| s.as_str()) {
-                                if !s.is_empty() {
-                                    session = Some(s.to_string());
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
+            if from_stdin && session.is_none() {
+                session = read_stdin_session();
             }
             let mut ev = Event::new(agent, session.unwrap_or_default(), st);
             if ev.session.is_empty() {
@@ -267,6 +266,28 @@ fn run(cli: Cli) -> Result<i32, String> {
             }
             Ok(0)
         }
+        Cmd::Clear {
+            agent,
+            session,
+            from_stdin,
+        } => {
+            let mut session = session;
+            if from_stdin && session.is_none() {
+                session = read_stdin_session();
+            }
+            // A hook without a parseable session_id must never clear every session.
+            if from_stdin && session.is_none() {
+                return Ok(0);
+            }
+            let cleared = event::clear(agent.as_deref(), session.as_deref());
+            if !from_stdin {
+                println!(
+                    "cleared {cleared} session{}",
+                    if cleared == 1 { "" } else { "s" }
+                );
+            }
+            Ok(0)
+        }
         Cmd::Test { dry_run } => {
             let mut ev = Event::new("tring".into(), "test".into(), State::Done);
             ev.message = Some("test event".into());
@@ -294,6 +315,20 @@ fn run(cli: Cli) -> Result<i32, String> {
     }
 }
 
+fn read_stdin_session() -> Option<String> {
+    let mut buf = String::new();
+    let _ = std::io::stdin().read_to_string(&mut buf);
+    let v = serde_json::from_str::<serde_json::Value>(&buf).ok()?;
+    for key in ["session_id", "sessionId", "conversation_id", "taskId"] {
+        if let Some(s) = v.get(key).and_then(|s| s.as_str()) {
+            if !s.is_empty() {
+                return Some(s.to_string());
+            }
+        }
+    }
+    None
+}
+
 fn cmd_init(target: Option<String>, apply: bool) -> Result<i32, String> {
     if !apply {
         match target {
@@ -308,7 +343,8 @@ fn cmd_init(target: Option<String>, apply: bool) -> Result<i32, String> {
                                                    write config + sounds, install native hooks\n  \
                      tring init claude             print the snippet only\n  \
                      tring init codex | aider | gemini | qwen | cursor | opencode | pi | droid | copilot | crush\n\n\
-                     Outputs available in config.toml: sound, notify, file, exec, osc, webhook, ntfy, serial."
+                     Outputs available in config.toml: sound, notify, file, exec, osc, webhook, ntfy, serial.\n\
+                     Stuck overlay dot? Run `tring clear` to remove recorded session state."
                 );
             }
         }

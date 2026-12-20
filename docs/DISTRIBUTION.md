@@ -8,8 +8,8 @@ Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`, which:
 
 1. Builds `tring` with `--features http,serial,overlay` for
    `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `aarch64-apple-darwin`,
-   `x86_64-apple-darwin` and `x86_64-pc-windows-msvc` (the overlay backend is native on Windows
-   and compiles as a stub on other platforms).
+   `x86_64-apple-darwin` and `x86_64-pc-windows-msvc` (the overlay uses the native backend on
+   each released platform: Win32, AppKit and X11/XWayland).
 2. Refuses to continue unless `Cargo.toml`, `npm/package.json` (including all
    `optionalDependencies` versions) and the tag all carry the same version.
 3. Packages `tring-X.Y.Z-<target>.tar.gz` (or `.zip` on Windows) plus per-artifact checksums.

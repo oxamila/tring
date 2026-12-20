@@ -63,8 +63,9 @@ The npm source files are TypeScript; `npm run build` compiles them into git-igno
 outputs.
 
 The `http`, `serial`, and `overlay` features are optional. The default build must stay small and
-dependency-light (`cargo test --release` covers it). The `overlay` backend is Windows-native today;
-other platforms compile it as an unavailable stub and share the model tests.
+dependency-light (`cargo test --release` covers it). The `overlay` backend is native on Windows
+(Win32), macOS (AppKit) and Linux/BSD X11 (including XWayland); other platforms compile it as an
+unavailable stub and still share the model tests.
 
 ### Sandbox your manual tests
 
@@ -89,8 +90,7 @@ cargo run -- event done --agent demo --dry-run
 ```
 
 Integration tests in `tests/cli.rs` must use isolated `TRING_CONFIG_DIR` and `TRING_STATE_DIR`
-temp directories (and keep `TRING_NO_OVERLAY=1` so Windows test runs do not spawn a desktop
-overlay).
+temp directories (and keep `TRING_NO_OVERLAY=1` so test runs do not spawn a desktop overlay).
 
 ## Making a change
 

@@ -118,6 +118,52 @@ pub fn last_state(session: &str) -> Option<(State, u64)> {
     Some((ev.state, ev.ts_ms))
 }
 
+/// Remove recorded session files so their state and overlay dots disappear.
+/// Filters are ANDed; with no filters every session is cleared.
+pub fn clear(agent: Option<&str>, session: Option<&str>) -> usize {
+    let dir = paths::sessions_dir();
+    if let Some(session) = session {
+        let path = session_path(session);
+        if let Some(agent) = agent {
+            let Ok(text) = fs::read_to_string(&path) else {
+                return 0;
+            };
+            let Ok(ev) = serde_json::from_str::<Event>(&text) else {
+                return 0;
+            };
+            if ev.agent != agent {
+                return 0;
+            }
+        }
+        return usize::from(fs::remove_file(&path).is_ok());
+    }
+    let Ok(rd) = fs::read_dir(&dir) else {
+        return 0;
+    };
+    let mut cleared = 0;
+    for entry in rd.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        if let Some(agent) = agent {
+            let Ok(text) = fs::read_to_string(&path) else {
+                continue;
+            };
+            let matches = serde_json::from_str::<Event>(&text)
+                .map(|ev| ev.agent == agent)
+                .unwrap_or(false);
+            if !matches {
+                continue;
+            }
+        }
+        if fs::remove_file(&path).is_ok() {
+            cleared += 1;
+        }
+    }
+    cleared
+}
+
 /// Milliseconds since the Unix epoch (for sub-second windows such as debounce).
 pub fn now_millis() -> u128 {
     SystemTime::now()
