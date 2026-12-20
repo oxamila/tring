@@ -7,6 +7,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Pi coding-agent integration: `tring init pi --apply` installs a global Pi extension at
+  `$PI_CODING_AGENT_DIR/extensions/tring/index.ts` (default `~/.pi/agent/extensions/tring/index.ts`)
+  that maps Pi's lifecycle events to status dots (`agent_start` → `working`,
+  `ui_prompt_start`/`ui_prompt_end` → `waiting`/`working`, `agent_settled` → `done`, and clears an
+  active session on shutdown). `tring init pi` prints the snippet, and `tring watch` now detects
+  running `pi` processes.
+
 ### Changed
 
 - Maintain the npm launcher and staging script as TypeScript (`npm/src/tring.ts`,

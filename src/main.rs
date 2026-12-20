@@ -83,7 +83,7 @@ enum Cmd {
     },
     /// Print integration snippets, or `--apply` to write config/sounds and patch the agent.
     Init {
-        /// claude | codex | aider | gemini | cursor | opencode
+        /// claude | codex | aider | gemini | cursor | opencode | pi
         target: Option<String>,
         /// Write config + bundled sounds, and patch the target's config file.
         #[arg(long)]
@@ -300,8 +300,9 @@ fn cmd_init(target: Option<String>, apply: bool) -> Result<i32, String> {
                     "tring init — pick a target, optionally with --apply:\n\n  \
                      tring init --apply claude     write config + sounds, patch ~/.claude/settings.json\n  \
                      tring init --apply opencode   write config + sounds, install the OpenCode V2 plugin\n  \
+                     tring init --apply pi         write config + sounds, install the Pi extension\n  \
                      tring init claude             print the snippet only\n  \
-                     tring init codex | aider | gemini | cursor\n\n\
+                     tring init codex | aider | gemini | cursor | pi\n\n\
                      Outputs available in config.toml: sound, notify, file, exec, osc, webhook, ntfy, serial."
                 );
             }
@@ -318,6 +319,9 @@ fn cmd_init(target: Option<String>, apply: bool) -> Result<i32, String> {
         Some(t) if t == "opencode" => {
             println!("{}", init::apply_opencode()?);
         }
+        Some(t) if t == "pi" || t == "pi-coding-agent" || t == "pi-agent" => {
+            println!("{}", init::apply_pi()?);
+        }
         Some(t) => {
             println!("{}", init::print_snippet(&t)?);
         }
@@ -325,6 +329,7 @@ fn cmd_init(target: Option<String>, apply: bool) -> Result<i32, String> {
             println!("\nConfig + sounds are ready. Now pick an agent:\n");
             println!("  tring init claude --apply");
             println!("  tring init opencode --apply");
+            println!("  tring init pi --apply");
             println!("  tring init codex");
             println!("  tring init aider");
             println!("  tring init cursor");

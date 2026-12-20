@@ -90,6 +90,7 @@ Publishing and staging steps are in [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md)
 tring init --apply              # writes config.toml + bundled chimes, prints next steps
 tring init claude --apply       # additionally patches ~/.claude/settings.json
 tring init opencode --apply     # installs the OpenCode V2 plugin
+tring init pi --apply           # installs the Pi extension
 tring test                      # fires a sample event; you should hear it
 tring doctor                    # checks config, sounds, state dir, enabled features
 tring watch --once              # shows which known agents are running right now
@@ -103,6 +104,7 @@ tring watch --once              # shows which known agents are running right now
 | **Codex CLI** | `notify = [...]` in `~/.codex/config.toml` | `tring init codex` |
 | **Aider** | `--notifications-command` | `tring init aider` |
 | **OpenCode (V2)** | server plugin via `ctx.event.subscribe` | `tring init opencode --apply` |
+| **Pi** | extension via Pi lifecycle events | `tring init pi --apply` |
 | **Gemini CLI** | lifecycle hooks (schema varies by version) | `tring init gemini` |
 | **Cursor, Windsurf, Copilot, anything else** | wrapper, or `tring watch` with no config | `tring run --agent cursor -- <cmd>` / `tring watch` |
 
@@ -138,6 +140,27 @@ fields), so unknown or renamed events are ignored instead of breaking it.
 The plugin launches the binary detached and never blocks the event loop. Repeated `working`
 signals inside `debounce_ms` are coalesced by tring.
 
+### Pi extension
+
+`tring init pi --apply` writes `<agent-dir>/extensions/tring/index.ts`, where `<agent-dir>` is
+`$PI_CODING_AGENT_DIR` or `~/.pi/agent`. Pi auto-discovers the extension; run `/reload` or restart
+Pi to load it. No settings file is modified and the binary path is embedded, so it works with a
+minimal `PATH`.
+
+Event mapping (Pi):
+
+| Pi event | tring state |
+| --- | --- |
+| `agent_start` | `working` |
+| `ui_prompt_start` | `waiting` |
+| `ui_prompt_end` | `working`, or `done` if Pi is idle |
+| `agent_settled` | `done` |
+| `session_shutdown` while active | `done` |
+
+The extension launches `tring` detached and never blocks Pi's event loop. It uses Pi's final
+`agent_settled` boundary (not `agent_end`, which can still be followed by retries, compaction or
+queued messages), and clears the session if Pi quits mid-run.
+
 ### `tring watch` — no integration at all
 
 ```bash
@@ -146,7 +169,7 @@ tring watch --once   # just print what is running
 ```
 
 Polls the process table for `claude`, `codex`, `aider`, `gemini`, `cursor`, `windsurf`, `opencode`,
-`cline`, `crush`, `goose`, `amp`, `qwen`, `droid` and `copilot`. It cannot see individual turns
+`cline`, `crush`, `goose`, `amp`, `qwen`, `droid`, `copilot` and `pi`. It cannot see individual turns
 (one long-lived process is "working" until it exits), which is why hooks are still better where
 they exist.
 

@@ -441,6 +441,66 @@ fn oc_plugin_source_is_valid_typescript_syntax() {
     }
 }
 
+#[test]
+fn pi_apply_installs_extension() {
+    let d = sandbox("pi");
+    let agent_dir = d.join("pi-agent");
+    let snippet = tring(&d).args(["init", "pi"]).output().unwrap();
+    assert!(snippet.status.success());
+    assert!(
+        stdout_of(&snippet).contains("Pi coding agent"),
+        "{}",
+        stdout_of(&snippet)
+    );
+
+    let out = tring(&d)
+        .env("PI_CODING_AGENT_DIR", &agent_dir)
+        .args(["init", "pi", "--apply"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let ext = agent_dir.join("extensions").join("tring").join("index.ts");
+    let src = fs::read_to_string(&ext).unwrap();
+    assert!(!src.contains("__TRING__"));
+    for needle in [
+        "agent_start",
+        "agent_settled",
+        "ui_prompt_start",
+        "ui_prompt_end",
+        "session_shutdown",
+        "\"event\", state, \"--agent\", \"pi\"",
+        "getSessionId",
+        "isIdle",
+    ] {
+        assert!(src.contains(needle), "extension missing {needle}:\n{src}");
+    }
+    // Re-running is idempotent.
+    let out = tring(&d)
+        .env("PI_CODING_AGENT_DIR", &agent_dir)
+        .args(["init", "pi", "--apply"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(fs::read_to_string(&ext).unwrap(), src);
+    if let Ok(bun) = which_bun() {
+        let built = Command::new(bun)
+            .args(["build", "--no-bundle", "--outdir"])
+            .arg(d.join("out"))
+            .arg(&ext)
+            .output()
+            .unwrap();
+        assert!(
+            built.status.success(),
+            "extension has TypeScript syntax errors:\n{}",
+            String::from_utf8_lossy(&built.stderr)
+        );
+    }
+}
+
 fn which_bun() -> Result<PathBuf, ()> {
     let name = if cfg!(windows) { "bun.exe" } else { "bun" };
     std::env::var_os("PATH")
