@@ -120,7 +120,7 @@ if (t.os !== "win32") fs.chmodSync(dest, 0o755);
 fs.copyFileSync(path.join(root, "LICENSE"), path.join(pkgDir, "LICENSE"));
 fs.writeFileSync(
   path.join(pkgDir, "README.md"),
-  `# @oxamila/tring-${key}\n\nPrebuilt \`tring\` binary for \`${key}\`. Install the launcher package instead:\n\n\`\`\`bash\nbun add -g tring\n# or: npm i -g tring\n\`\`\`\n\nSee https://github.com/oxamila/tring for documentation and the license (MIT).\n`
+  `# @oxamila/tring-${key}\n\nPrebuilt \`tring\` binary for \`${key}\`. Install the launcher package instead:\n\n\`\`\`bash\nbun add -g @oxamila/tring\n# or: npm i -g @oxamila/tring\n\`\`\`\n\nSee https://github.com/oxamila/tring for documentation and the license (MIT).\n`
 );
 
 const pkg = {
