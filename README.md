@@ -99,7 +99,7 @@ tring watch --once              # shows which known agents are running right now
 
 | Agent | How | Command |
 | --- | --- | --- |
-| **Claude Code** | hooks (`UserPromptSubmit`, `Notification`, `Stop`) | `tring init claude --apply` |
+| **Claude Code** | hooks (`UserPromptSubmit`, `Notification`, `Stop`, `StopFailure`, `Interrupt`, `SessionEnd`) | `tring init claude --apply` |
 | **Codex CLI** | `notify = [...]` in `~/.codex/config.toml` | `tring init codex` |
 | **Aider** | `--notifications-command` | `tring init aider` |
 | **OpenCode (V2)** | server plugin via `ctx.event.subscribe` | `tring init opencode --apply` |
@@ -138,6 +138,19 @@ fields), so unknown or renamed events are ignored instead of breaking it.
 The plugin launches the binary detached and never blocks the event loop. Repeated `working`
 signals inside `debounce_ms` are coalesced by tring.
 
+### Stuck overlay dots
+
+If an agent dies or ends a turn without sending a finishing event, its last dot stays visible
+until `general.stale_after_secs` (15 minutes by default). Claude Code turns ending on quota/API
+errors, interrupts, and session exits are covered by `StopFailure`, `Interrupt`, and `SessionEnd`
+after running `tring init claude --apply`. For any other stuck state, remove it immediately:
+
+```bash
+tring clear                            # clear every recorded session
+tring clear --agent claude             # only one agent
+tring clear --session <session-id>     # only one session (see `tring status`)
+```
+
 ### `tring watch` — no integration at all
 
 ```bash
@@ -160,6 +173,7 @@ they exist.
 | `tring run --agent X -- <command...>` | Wrap any process: emits `working`, then `done` or `error` with exit code and duration. Propagates the child's exit code. With `--dry-run`, prints planned outputs and the command without executing it. |
 | `tring watch [--interval-ms 2000] [--once]` | Poll the process table for known agents and report start/finish. |
 | `tring status [--json]` | Aggregate state plus per-session detail. |
+| `tring clear [--agent X] [--session S] [--from-stdin]` | Remove recorded session state so stuck overlay dots disappear immediately (all sessions when no filter is given). |
 | `tring overlay` | Run the Windows status-dot overlay until no visible sessions remain. |
 | `tring test` | Sample `done` event. |
 | `tring init [target] [--apply]` | Print or install integration snippets and configuration. |

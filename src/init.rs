@@ -65,8 +65,12 @@ will merge these entries (existing hooks are kept; a .bak backup is written):
   UserPromptSubmit -> {e} event working --agent claude --from-stdin
   Notification     -> {e} event waiting --agent claude --from-stdin
   Stop             -> {e} event done    --agent claude --from-stdin
+  StopFailure      -> {e} event error   --agent claude --from-stdin
+  Interrupt        -> {e} event done    --agent claude --from-stdin
+  SessionEnd       -> {e} clear --from-stdin
 
---from-stdin reads Claude's hook JSON on stdin and uses its session_id as the session."#
+--from-stdin reads Claude's hook JSON on stdin and uses its session_id as the session.
+StopFailure covers quota/API errors that skip Stop; SessionEnd clears the session state."#
         ),
         "codex" | "codex-cli" | "openai" => format!(
             r#"Codex CLI — add to ~/.codex/config.toml (or $CODEX_HOME/config.toml):
@@ -417,6 +421,17 @@ pub fn apply_claude() -> Result<String, String> {
         "Stop",
         format!("{e} event done --agent claude --from-stdin"),
     );
+    ensure_hook(
+        hooks,
+        "StopFailure",
+        format!("{e} event error --agent claude --from-stdin"),
+    );
+    ensure_hook(
+        hooks,
+        "Interrupt",
+        format!("{e} event done --agent claude --from-stdin"),
+    );
+    ensure_hook(hooks, "SessionEnd", format!("{e} clear --from-stdin"));
 
     let pretty = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?;
     fs::write(&path, pretty + "\n").map_err(|e| format!("write {}: {e}", path.display()))?;
