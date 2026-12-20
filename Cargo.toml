@@ -18,8 +18,14 @@ exclude = ["/npm", "/firmware", "/docs", "/scripts", "/.github", "/tests"]
 default = []
 http = ["dep:ureq"]
 serial = ["dep:serialport"]
-# Native always-on-top dot overlay. Windows backend today; no extra crates.
-overlay = []
+# Native always-on-top dot overlay: Windows (Win32), macOS (AppKit) and Linux/BSD X11
+# (including XWayland). Extra crates are target-specific and optional.
+overlay = [
+    "dep:x11rb",
+    "dep:objc2",
+    "dep:objc2-app-kit",
+    "dep:objc2-foundation",
+]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -28,6 +34,34 @@ toml = "0.8"
 clap = { version = "4", features = ["derive"] }
 ureq = { version = "2", optional = true, default-features = true }
 serialport = { version = "4", optional = true }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+x11rb = { version = "0.14", optional = true, default-features = false, features = ["shape"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6", optional = true, default-features = false, features = ["std"] }
+objc2-app-kit = { version = "0.3", optional = true, default-features = false, features = [
+    "std",
+    "NSApplication",
+    "NSBezierPath",
+    "NSColor",
+    "NSEvent",
+    "NSGraphics",
+    "NSResponder",
+    "NSRunningApplication",
+    "NSScreen",
+    "NSView",
+    "NSWindow",
+    "objc2-core-foundation",
+] }
+objc2-foundation = { version = "0.3", optional = true, default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSDate",
+    "NSGeometry",
+    "NSObject",
+    "NSRunLoop",
+] }
 
 [profile.release]
 opt-level = "z"

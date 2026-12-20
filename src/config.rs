@@ -181,7 +181,8 @@ stale_after_secs = 900
 debounce_ms = 1500
 
 [overlay]
-# Always-on-top status dots near the bottom-right of the primary display (Windows backend).
+# Always-on-top status dots near the bottom-right of the primary display.
+# Native backends: Windows, macOS (AppKit) and Linux/BSD X11/XWayland.
 # Requires a build with the `overlay` cargo feature (`--features overlay`).
 enabled = true
 dot_px = 12

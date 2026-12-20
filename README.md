@@ -12,7 +12,7 @@ on a serial port so an ESP32 can light up an LED.
 
 One small static binary. No daemon. No runtime. No GUI toolkit dependency. It starts in a few
 milliseconds, does its job, and exits. An optional `overlay` feature can show always-on-top status
-dots on Windows without becoming a permanent background service.
+dots on Windows, macOS and Linux/X11 without becoming a permanent background service.
 
 ```text
 agent hook ──► tring event done ──► rules ──┬─► sound:chime.wav
@@ -67,9 +67,10 @@ cargo build --release --features http,serial,overlay
 ```
 
 `http` adds `webhook:` and `ntfy:` outputs; `serial` adds the USB-serial output; `overlay` adds the
-Windows always-on-top dot overlay. All are optional so a minimal build stays small
-(`--no-default-features` is the default build). On non-Windows targets the `overlay` feature
-compiles cleanly but has no backend yet.
+always-on-top dot overlay (native Windows, macOS AppKit and Linux/BSD X11 including XWayland). All
+are optional so a minimal build stays small (`--no-default-features` is the default build). Native
+Wayland-only sessions without an X11 `DISPLAY` do not show dots yet; under XWayland the X11
+backend works.
 
 ### Package managers (npm, Bun, pnpm)
 
@@ -173,6 +174,7 @@ they exist.
 | `tring run --agent X -- <command...>` | Wrap any process: emits `working`, then `done` or `error` with exit code and duration. Propagates the child's exit code. With `--dry-run`, prints planned outputs and the command without executing it. |
 | `tring watch [--interval-ms 2000] [--once]` | Poll the process table for known agents and report start/finish. |
 | `tring status [--json]` | Aggregate state plus per-session detail. |
+| `tring overlay` | Run the always-on-top status-dot overlay until no visible sessions remain. |
 | `tring clear [--agent X] [--session S] [--from-stdin]` | Remove recorded session state so stuck overlay dots disappear immediately (all sessions when no filter is given). |
 | `tring overlay` | Run the Windows status-dot overlay until no visible sessions remain. |
 | `tring test` | Sample `done` event. |
@@ -193,7 +195,7 @@ stale_after_secs = 900
 debounce_ms = 1500
 
 [overlay]
-enabled = true        # auto-start dots from events (Windows build with `overlay` feature)
+enabled = true        # auto-start dots from events (build with `overlay` feature)
 dot_px = 12           # logical dot diameter at 96 DPI
 gap_px = 6            # space between dots
 margin_px = 16        # distance from the bottom/right of the primary work area
@@ -255,10 +257,11 @@ else idle
 Sessions older than `stale_after_secs` drop out, so a killed agent cannot leave a stuck "working"
 light forever. `tring status --json` is machine-readable for a status bar, tmux, or a tiny web page.
 
-### Desktop dot overlay (Windows)
+### Desktop dot overlay (Windows, macOS, Linux/X11)
 
 Builds with `--features overlay` (including the release archives) show one dot per active session
-near the bottom-right of the primary monitor's work area, above the taskbar:
+near the bottom-right of the display work area, above the taskbar or Dock (on X11, the current
+desktop's EWMH `_NET_WORKAREA`, falling back to the root window):
 
 | State | Dot | Visibility |
 | --- | --- | --- |
@@ -268,17 +271,22 @@ near the bottom-right of the primary monitor's work area, above the taskbar:
 | `done` | green | for `done_hold_ms` (default 8 s), then disappears |
 
 The overlay reads the same session JSON files as `tring status`; no extra agent integration is
-needed. Dots are arranged in a compact row with stable ordering, scale with display DPI, and are
-plain anti-aliased colored discs with no outline. The window is transparent,
-borderless, always-on-top, click-through, non-activating and hidden from the taskbar, so it never
-steals focus or blocks clicks. Exclusive-fullscreen games can still cover any topmost window; that
-is an operating-system limitation.
+needed. Dots are arranged in a compact row with stable ordering and scale with display DPI (logical
+pixels on Windows, logical points on macOS so Retina displays stay sharp, and `Xft.dpi` on X11 when
+set). Dots are plain colored discs with no outline. The window is transparent, borderless,
+always-on-top, click-through, non-activating and hidden from the taskbar, so it never steals focus
+or blocks clicks. macOS uses an AppKit accessory window that joins all Spaces, including over
+full-screen apps. Linux/BSD uses an override-redirect X11 window with Shape masks for the circular
+bounding region and an empty input region, so it needs no compositor or ARGB visual and also works
+under XWayland; X11 core arc drawing means its edges are not anti-aliased. Native Wayland-only
+sessions without an X11 `DISPLAY` have no overlay yet. Exclusive-fullscreen games can still cover
+any topmost window; that is an operating-system limitation.
 
-The first event auto-starts one overlay process (a Windows named mutex prevents duplicates), and
-the process exits automatically once no dots remain. `tring overlay` runs it manually; it exits
-when there is nothing to show. Set `TRING_NO_OVERLAY=1` to disable auto-start. The backend is
-Windows-native today; macOS and Linux builds compile the feature as an unavailable stub. `tring
-doctor` reports the feature, backend and `[overlay]` settings.
+The first event auto-starts one overlay process (a Windows named mutex on Windows, a `flock` lock
+file in the state directory on Unix prevents duplicates), and the process exits automatically once
+no dots remain. `tring overlay` runs it manually; it exits when there is nothing to show. Set
+`TRING_NO_OVERLAY=1` to disable auto-start. `tring doctor` reports the feature, backend and
+`[overlay]` settings.
 
 ## Hardware: ESP32 over USB serial
 

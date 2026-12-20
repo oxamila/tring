@@ -1,7 +1,13 @@
 use crate::config::Config;
 
+#[cfg(all(feature = "overlay", target_os = "macos"))]
+mod mac;
+#[cfg(all(feature = "overlay", unix))]
+mod unix;
 #[cfg(all(feature = "overlay", windows))]
 mod win;
+#[cfg(all(feature = "overlay", all(unix, not(target_os = "macos"))))]
+mod x11;
 
 /// Return a short description for `tring doctor`.
 pub fn backend_label() -> &'static str {
@@ -13,9 +19,17 @@ pub fn backend_label() -> &'static str {
     {
         "windows native"
     }
-    #[cfg(all(feature = "overlay", not(windows)))]
+    #[cfg(all(feature = "overlay", target_os = "macos"))]
     {
-        "unavailable (Windows only in this build)"
+        "macOS native (AppKit)"
+    }
+    #[cfg(all(feature = "overlay", all(unix, not(target_os = "macos"))))]
+    {
+        "X11/XWayland native"
+    }
+    #[cfg(all(feature = "overlay", not(any(windows, unix))))]
+    {
+        "unavailable (no native backend for this OS)"
     }
 }
 
@@ -25,13 +39,46 @@ pub fn backend_label() -> &'static str {
 pub fn ensure_running(_cfg: &Config) {
     #[cfg(all(feature = "overlay", windows))]
     {
-        if !_cfg.overlay.enabled || std::env::var_os("TRING_NO_OVERLAY").is_some() {
+        if !_cfg.overlay.enabled || overlay_disabled_by_env() {
             return;
         }
         if let Err(e) = win::spawn_detached() {
             crate::event::debug_log(&format!("overlay spawn failed: {e}"));
         }
     }
+    #[cfg(all(feature = "overlay", target_os = "macos"))]
+    {
+        if !_cfg.overlay.enabled || overlay_disabled_by_env() {
+            return;
+        }
+        if unix::instance_running() {
+            return;
+        }
+        if let Err(e) = unix::spawn_detached() {
+            crate::event::debug_log(&format!("overlay spawn failed: {e}"));
+        }
+    }
+    #[cfg(all(feature = "overlay", all(unix, not(target_os = "macos"))))]
+    {
+        if !_cfg.overlay.enabled || overlay_disabled_by_env() {
+            return;
+        }
+        // Wayland-only sessions without XWayland do not expose an X11 display.
+        if std::env::var_os("DISPLAY").is_none() {
+            return;
+        }
+        if unix::instance_running() {
+            return;
+        }
+        if let Err(e) = unix::spawn_detached() {
+            crate::event::debug_log(&format!("overlay spawn failed: {e}"));
+        }
+    }
+}
+
+#[cfg(all(feature = "overlay", any(windows, unix)))]
+fn overlay_disabled_by_env() -> bool {
+    std::env::var_os("TRING_NO_OVERLAY").is_some()
 }
 
 #[cfg(all(feature = "overlay", windows))]
@@ -39,12 +86,19 @@ fn run_platform(quiet: bool) -> Result<i32, String> {
     win::run(quiet)
 }
 
-#[cfg(all(feature = "overlay", not(windows)))]
+#[cfg(all(feature = "overlay", target_os = "macos"))]
+fn run_platform(quiet: bool) -> Result<i32, String> {
+    mac::run(quiet)
+}
+
+#[cfg(all(feature = "overlay", all(unix, not(target_os = "macos"))))]
+fn run_platform(quiet: bool) -> Result<i32, String> {
+    x11::run(quiet)
+}
+
+#[cfg(all(feature = "overlay", not(any(windows, unix))))]
 fn run_platform(_quiet: bool) -> Result<i32, String> {
-    Err(
-        "overlay is currently available on Windows only (build on Windows with --features overlay)"
-            .into(),
-    )
+    Err("overlay has no native backend for this operating system".into())
 }
 
 #[cfg(not(feature = "overlay"))]
@@ -58,7 +112,7 @@ pub fn run(quiet: bool) -> Result<i32, String> {
 }
 
 #[cfg(feature = "overlay")]
-#[cfg_attr(all(feature = "overlay", not(windows)), allow(dead_code))]
+#[cfg_attr(all(feature = "overlay", not(any(windows, unix))), allow(dead_code))]
 pub mod model {
     use std::fs;
 
