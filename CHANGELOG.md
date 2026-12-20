@@ -7,6 +7,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Native macOS (AppKit) and Linux/BSD X11 (including XWayland) backends for the optional `overlay`
+  feature, so always-on-top status dots now work on all three release platforms. macOS uses a
+  borderless non-activating accessory window that joins all Spaces; X11 uses an override-redirect
+  window with Shape masks for click-through dots and core X11 drawing (no compositor required).
+  Unix builds use a state-directory `flock` lock file for singleton auto-start and detached
+  spawning; `TRING_NO_OVERLAY=1` still disables auto-start. Native Wayland-only sessions without
+  an X11 `DISPLAY` do not auto-start the overlay yet.
+
 ### Changed
 
 - Maintain the npm launcher and staging script as TypeScript (`npm/src/tring.ts`,

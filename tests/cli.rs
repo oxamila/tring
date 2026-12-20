@@ -316,6 +316,14 @@ fn doctor_reports_overlay_config() {
         so.contains(&format!("overlay={}", cfg!(feature = "overlay"))),
         "{so}"
     );
+    #[cfg(not(feature = "overlay"))]
+    assert!(so.contains("backend=not built"), "{so}");
+    #[cfg(all(feature = "overlay", windows))]
+    assert!(so.contains("backend=windows native"), "{so}");
+    #[cfg(all(feature = "overlay", target_os = "macos"))]
+    assert!(so.contains("backend=macOS native (AppKit)"), "{so}");
+    #[cfg(all(feature = "overlay", all(unix, not(target_os = "macos"))))]
+    assert!(so.contains("backend=X11/XWayland native"), "{so}");
 }
 
 #[test]
@@ -323,17 +331,17 @@ fn overlay_command_without_usable_backend_is_explained() {
     let d = sandbox("overlay-cmd");
     write_config(&d, "[overlay]\nenabled = false\n");
     let out = tring(&d).args(["overlay"]).output().unwrap();
-    #[cfg(all(feature = "overlay", windows))]
+    #[cfg(all(feature = "overlay", any(windows, unix)))]
     {
         assert!(out.status.success());
         assert!(stdout_of(&out).contains("disabled"), "{}", stdout_of(&out));
     }
-    #[cfg(not(all(feature = "overlay", windows)))]
+    #[cfg(not(all(feature = "overlay", any(windows, unix))))]
     {
         assert_eq!(out.status.code(), Some(1));
         let err = String::from_utf8_lossy(&out.stderr);
         if cfg!(feature = "overlay") {
-            assert!(err.contains("Windows only"), "{err}");
+            assert!(err.contains("no native backend"), "{err}");
         } else {
             assert!(err.contains("cargo feature"), "{err}");
         }
