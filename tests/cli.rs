@@ -126,6 +126,84 @@ fn from_stdin_reads_session_id() {
     let v: serde_json::Value = serde_json::from_str(&stdout_of(&st)).unwrap();
     assert_eq!(v["sessions"][0]["session"], "abc123");
     assert_eq!(v["state"], "done");
+
+    // Other agents use camelCase sessionId or conversation_id in hook payloads.
+    for (payload, expected) in [
+        (r#"{"conversation_id":"conv-1"}"#, "conv-1"),
+        (r#"{"sessionId":"sess-2"}"#, "sess-2"),
+        (r#"{"taskId":"task-3"}"#, "task-3"),
+    ] {
+        let mut child = tring(&d)
+            .args(["event", "done", "--agent", "x", "--from-stdin"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(payload.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success());
+        let st = tring(&d).args(["status", "--json"]).output().unwrap();
+        let v: serde_json::Value = serde_json::from_str(&stdout_of(&st)).unwrap();
+        assert!(
+            v["sessions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["session"] == expected),
+            "missing session {expected}: {v}"
+        );
+    }
+}
+
+fn home_tring(dir: &Path) -> Command {
+    let home = dir.join("home");
+    let mut c = tring(dir);
+    c.env("HOME", &home);
+    c.env("USERPROFILE", &home);
+    c
+}
+
+fn assert_nested_hooks(path: &Path, agent: &str, expected: &[(&str, &str)]) {
+    let root: serde_json::Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    for (event, state) in expected {
+        let needle = format!("event {state} --agent {agent} --from-stdin");
+        let list = root["hooks"][*event].as_array().unwrap();
+        let found = list.iter().any(|group| {
+            group["hooks"].as_array().is_some_and(|hooks| {
+                hooks.iter().any(|h| {
+                    h["type"] == "command"
+                        && h["command"].as_str().is_some_and(|c| c.contains(&needle))
+                })
+            })
+        });
+        assert!(
+            found,
+            "missing {event} -> {state} in {}: {root}",
+            path.display()
+        );
+    }
+}
+
+fn assert_flat_hooks(path: &Path, agent: &str, expected: &[(&str, &str)], with_type: bool) {
+    let root: serde_json::Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    for (event, state) in expected {
+        let needle = format!("event {state} --agent {agent} --from-stdin");
+        let list = root["hooks"][*event].as_array().unwrap();
+        let found = list.iter().any(|h| {
+            (!with_type || h["type"] == "command")
+                && h["command"].as_str().is_some_and(|c| c.contains(&needle))
+        });
+        assert!(
+            found,
+            "missing {event} -> {state} in {}: {root}",
+            path.display()
+        );
+    }
 }
 
 #[test]
@@ -406,6 +484,195 @@ fn opencode_apply_installs_plugin_and_registers_it() {
     .unwrap();
     assert_eq!(cfg["plugins"].as_array().unwrap().len(), 1);
     assert!(xdg.join("opencode").join("opencode.jsonc.bak").exists());
+}
+
+#[test]
+fn codex_apply_installs_hooks() {
+    let d = sandbox("codex");
+    let codex_home = d.join("codex-home");
+    let out = tring(&d)
+        .env("CODEX_HOME", &codex_home)
+        .args(["init", "codex", "--apply"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let path = codex_home.join("hooks.json");
+    let expected = [
+        ("UserPromptSubmit", "working"),
+        ("PermissionRequest", "waiting"),
+        ("PreToolUse", "working"),
+        ("Stop", "done"),
+        ("Interrupt", "done"),
+    ];
+    assert_nested_hooks(&path, "codex", &expected);
+    // Idempotent and backed up on the second run.
+    let out = tring(&d)
+        .env("CODEX_HOME", &codex_home)
+        .args(["init", "codex", "--apply"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(codex_home.join("hooks.json.bak").exists());
+    let root: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    for (event, _) in expected {
+        assert_eq!(
+            root["hooks"][event].as_array().unwrap().len(),
+            1,
+            "duplicate hook for {event}"
+        );
+    }
+}
+
+#[test]
+fn gemini_qwen_droid_apply_install_hooks() {
+    let d = sandbox("nested-agents");
+    let home = d.join("home");
+    fs::create_dir_all(home.join(".gemini")).unwrap();
+    fs::write(
+        home.join(".gemini").join("settings.json"),
+        "{\n  \"theme\": \"keep-me\",\n  \"hooks\": {\n    \"Notification\": [\n      {\"hooks\": [{\"type\": \"command\", \"command\": \"echo keep\"}]}\n    ]\n  }\n}\n",
+    )
+    .unwrap();
+
+    for (target, path, agent, expected) in [
+        (
+            "gemini",
+            home.join(".gemini").join("settings.json"),
+            "gemini",
+            vec![
+                ("BeforeAgent", "working"),
+                ("Notification", "waiting"),
+                ("BeforeTool", "working"),
+                ("AfterAgent", "done"),
+            ],
+        ),
+        (
+            "qwen",
+            home.join(".qwen").join("settings.json"),
+            "qwen",
+            vec![
+                ("UserPromptSubmit", "working"),
+                ("PermissionRequest", "waiting"),
+                ("PreToolUse", "working"),
+                ("Stop", "done"),
+                ("StopFailure", "error"),
+            ],
+        ),
+        (
+            "droid",
+            home.join(".factory").join("hooks.json"),
+            "droid",
+            vec![
+                ("UserPromptSubmit", "working"),
+                ("Notification", "waiting"),
+                ("PreToolUse", "working"),
+                ("Stop", "done"),
+            ],
+        ),
+    ] {
+        let out = home_tring(&d)
+            .args(["init", target, "--apply"])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{target}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_nested_hooks(&path, agent, &expected);
+    }
+    let gemini: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(home.join(".gemini").join("settings.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(gemini["theme"], "keep-me");
+    assert_eq!(
+        gemini["hooks"]["Notification"].as_array().unwrap().len(),
+        2,
+        "existing hook must be preserved"
+    );
+}
+
+#[test]
+fn cursor_copilot_apply_install_flat_hooks() {
+    let d = sandbox("flat-agents");
+    let home = d.join("home");
+    let out = home_tring(&d)
+        .args(["init", "cursor", "--apply"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let cursor_path = home.join(".cursor").join("hooks.json");
+    assert_flat_hooks(
+        &cursor_path,
+        "cursor",
+        &[("beforeSubmitPrompt", "working"), ("stop", "done")],
+        false,
+    );
+    let cursor: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&cursor_path).unwrap()).unwrap();
+    assert_eq!(cursor["version"], 1);
+
+    let copilot_home = d.join("copilot-home");
+    let out = tring(&d)
+        .env("COPILOT_HOME", &copilot_home)
+        .args(["init", "copilot", "--apply"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let copilot_path = copilot_home.join("hooks").join("tring.json");
+    assert_flat_hooks(
+        &copilot_path,
+        "copilot",
+        &[("userPromptSubmitted", "working"), ("agentStop", "done")],
+        true,
+    );
+    let copilot: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&copilot_path).unwrap()).unwrap();
+    assert_eq!(copilot["version"], 1);
+}
+
+#[test]
+fn crush_apply_installs_hook_block() {
+    let d = sandbox("crush");
+    let cfg = d.join("crush-config");
+    let out = tring(&d)
+        .env("CRUSH_GLOBAL_CONFIG", &cfg)
+        .args(["init", "crush", "--apply"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let path = cfg.join("crushrc");
+    let text = fs::read_to_string(&path).unwrap();
+    for needle in [
+        "hook add TurnStart",
+        "hook add PermissionRequest",
+        "hook add TurnEnd",
+        "hook add StopFailure",
+        "--agent crush --from-stdin",
+    ] {
+        assert!(text.contains(needle), "crushrc missing {needle}:\n{text}");
+    }
+    // Idempotent: rerun replaces the managed block and writes a backup.
+    let out = tring(&d)
+        .env("CRUSH_GLOBAL_CONFIG", &cfg)
+        .args(["init", "crush", "--apply"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let again = fs::read_to_string(&path).unwrap();
+    assert_eq!(again, text);
+    assert!(cfg.join("crushrc.bak").exists());
+    assert_eq!(again.matches("# >>> tring hooks >>>").count(), 1);
 }
 
 #[test]

@@ -91,6 +91,7 @@ tring init --apply              # writes config.toml + bundled chimes, prints ne
 tring init claude --apply       # additionally patches ~/.claude/settings.json
 tring init opencode --apply     # installs the OpenCode V2 plugin
 tring init pi --apply           # installs the Pi extension
+tring init codex --apply        # also: gemini, qwen, droid, cursor, copilot, crush
 tring test                      # fires a sample event; you should hear it
 tring doctor                    # checks config, sounds, state dir, enabled features
 tring watch --once              # shows which known agents are running right now
@@ -101,12 +102,21 @@ tring watch --once              # shows which known agents are running right now
 | Agent | How | Command |
 | --- | --- | --- |
 | **Claude Code** | hooks (`UserPromptSubmit`, `Notification`, `Stop`) | `tring init claude --apply` |
-| **Codex CLI** | `notify = [...]` in `~/.codex/config.toml` | `tring init codex` |
+| **Codex CLI** | lifecycle hooks in `~/.codex/hooks.json` | `tring init codex --apply` |
 | **Aider** | `--notifications-command` | `tring init aider` |
 | **OpenCode (V2)** | server plugin via `ctx.event.subscribe` | `tring init opencode --apply` |
 | **Pi** | extension via Pi lifecycle events | `tring init pi --apply` |
-| **Gemini CLI** | lifecycle hooks (schema varies by version) | `tring init gemini` |
-| **Cursor, Windsurf, Copilot, anything else** | wrapper, or `tring watch` with no config | `tring run --agent cursor -- <cmd>` / `tring watch` |
+| **Gemini CLI** | lifecycle hooks in `~/.gemini/settings.json` | `tring init gemini --apply` |
+| **Qwen Code** | lifecycle hooks in `~/.qwen/settings.json` | `tring init qwen --apply` |
+| **Droid (Factory)** | lifecycle hooks in `~/.factory/hooks.json` | `tring init droid --apply` |
+| **Cursor** | Agent hooks in `~/.cursor/hooks.json` | `tring init cursor --apply` |
+| **GitHub Copilot CLI** | user hooks in `~/.copilot/hooks/tring.json` | `tring init copilot --apply` |
+| **Crush** | hooks in the global `crushrc` | `tring init crush --apply` |
+| **Windsurf, VS Code, anything else** | wrapper, or `tring watch` with no config | `tring run --agent windsurf -- <cmd>` / `tring watch` |
+
+The `copilot` target is for the **GitHub Copilot CLI** (`~/.copilot/hooks/tring.json`). The
+**Microsoft 365 Copilot** desktop/web app has no shell or hook lifecycle and is not supported;
+neither is a GUI-only chat app. Use `tring watch` or `tring run` for tools without hooks.
 
 `tring init` never replaces your agent configuration: it merges into `hooks` (Claude Code), keeps
 existing entries, writes a `.bak` backup first, and uses the absolute path of the binary so hooks
@@ -160,6 +170,25 @@ Event mapping (Pi):
 The extension launches `tring` detached and never blocks Pi's event loop. It uses Pi's final
 `agent_settled` boundary (not `agent_end`, which can still be followed by retries, compaction or
 queued messages), and clears the session if Pi quits mid-run.
+
+### Other hook-based CLI agents
+
+`--apply` merges hooks into existing JSON config without removing unrelated settings, writes a
+`.bak` backup before editing, and is idempotent when re-run:
+
+| Command | File | Hook events |
+| --- | --- | --- |
+| `tring init codex --apply` | `$CODEX_HOME/hooks.json` or `~/.codex/hooks.json` | `UserPromptSubmit`/`PreToolUse` → `working`, `PermissionRequest` → `waiting`, `Stop`/`Interrupt` → `done` |
+| `tring init gemini --apply` | `~/.gemini/settings.json` | `BeforeAgent`/`BeforeTool` → `working`, `Notification` → `waiting`, `AfterAgent` → `done` |
+| `tring init qwen --apply` | `~/.qwen/settings.json` | `UserPromptSubmit`/`PreToolUse` → `working`, `PermissionRequest` → `waiting`, `Stop` → `done`, `StopFailure` → `error` |
+| `tring init droid --apply` | `~/.factory/hooks.json` | `UserPromptSubmit`/`PreToolUse` → `working`, `Notification` → `waiting`, `Stop` → `done` |
+| `tring init cursor --apply` | `~/.cursor/hooks.json` | `beforeSubmitPrompt` → `working`, `stop` → `done` |
+| `tring init copilot --apply` | `$COPILOT_HOME/hooks/tring.json` or `~/.copilot/hooks/tring.json` | `userPromptSubmitted` → `working`, `agentStop` → `done` |
+| `tring init crush --apply` | `$CRUSH_GLOBAL_CONFIG/crushrc` or `~/.config/crush/crushrc` | `TurnStart`/`PermissionResult` → `working`, `PermissionRequest` → `waiting`, `TurnEnd`/`Interrupt` → `done`, `StopFailure` → `error` |
+
+`--from-stdin` reads the session id from `session_id`, `sessionId`, `conversation_id`, or `taskId`,
+whichever the agent's hook payload provides. Restart the agent (or run its hook reload command)
+after applying hooks.
 
 ### `tring watch` — no integration at all
 

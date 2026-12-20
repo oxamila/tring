@@ -15,6 +15,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ui_prompt_start`/`ui_prompt_end` → `waiting`/`working`, `agent_settled` → `done`, and clears an
   active session on shutdown). `tring init pi` prints the snippet, and `tring watch` now detects
   running `pi` processes.
+- Native hook installation via `tring init <agent> --apply` for Codex CLI (`~/.codex/hooks.json`),
+  Gemini CLI (`~/.gemini/settings.json`), Qwen Code (`~/.qwen/settings.json`), Droid
+  (`~/.factory/hooks.json`), Cursor (`~/.cursor/hooks.json`), GitHub Copilot CLI
+  (`~/.copilot/hooks/tring.json`) and Crush (`~/.config/crush/crushrc`). Existing config entries are
+  preserved, backups are written and re-running is idempotent. `tring event --from-stdin` now also
+  reads `sessionId`, `conversation_id` and `taskId` session fields, and `tring init` snippets/help
+  list the new targets.
 
 ### Changed
 
