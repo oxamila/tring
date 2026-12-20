@@ -485,7 +485,7 @@ mod tests {
             let argb = icon_argb(ICON_SIZE);
             assert_eq!(argb.len(), size * size * 4);
             assert!(argb[center] > 200);
-            assert_eq!(argb[3], 0);
+            assert_eq!(argb[0], 0);
         }
     }
 
