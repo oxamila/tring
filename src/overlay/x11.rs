@@ -564,12 +564,25 @@ fn now_ms_u64() -> u64 {
 }
 
 /// Return `false` when the X connection closed, `true` when no dots remain.
-fn run_loop(cfg: &Config, renderer: &mut Renderer) -> Result<bool, String> {
+fn run_loop(cfg: &mut Config, renderer: &mut Renderer) -> Result<bool, String> {
     let mut last_dots: Vec<OverlayDot> = Vec::new();
     let mut last_rect: Option<WindowRect> = None;
     let mut needs_redraw = false;
+    let mut last_reload = std::time::Instant::now();
     loop {
         needs_redraw |= renderer.drain_events()?;
+        if last_reload.elapsed() >= Duration::from_secs(1) {
+            last_reload = std::time::Instant::now();
+            if let Ok(fresh) = Config::load() {
+                if !fresh.overlay.enabled {
+                    renderer.hide()?;
+                    return Ok(true);
+                }
+                *cfg = fresh;
+                last_rect = None;
+                needs_redraw = true;
+            }
+        }
         let now = now_ms_u64();
         let mut dots = snapshot(&cfg.overlay, cfg.general.stale_after_secs, now);
         if dots.is_empty() {
@@ -602,7 +615,7 @@ fn run_loop(cfg: &Config, renderer: &mut Renderer) -> Result<bool, String> {
 }
 
 pub fn run(quiet: bool) -> Result<i32, String> {
-    let cfg = Config::load()?;
+    let mut cfg = Config::load()?;
     if !cfg.overlay.enabled {
         if !quiet {
             println!("overlay is disabled in config ([overlay] enabled = false)");
@@ -619,10 +632,16 @@ pub fn run(quiet: bool) -> Result<i32, String> {
         };
         first = false;
         let mut renderer = Renderer::new()?;
-        let empty = run_loop(&cfg, &mut renderer)?;
+        let empty = run_loop(&mut cfg, &mut renderer)?;
         drop(renderer);
         drop(lock);
         if !empty {
+            return Ok(0);
+        }
+        if let Ok(fresh) = Config::load() {
+            cfg = fresh;
+        }
+        if !cfg.overlay.enabled {
             return Ok(0);
         }
         // Close the event-vs-exit race: check once more after releasing the singleton lock.

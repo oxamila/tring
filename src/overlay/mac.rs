@@ -239,11 +239,23 @@ fn now_ms_u64() -> u64 {
 }
 
 /// Return `true` when no dots remain.
-fn run_loop(cfg: &Config, overlay: &mut Overlay) -> Result<bool, String> {
+fn run_loop(cfg: &mut Config, overlay: &mut Overlay) -> Result<bool, String> {
     let mut last_dots: Vec<OverlayDot> = Vec::new();
     let mut last_rect: Option<WindowRect> = None;
+    let mut last_reload = std::time::Instant::now();
     loop {
         autoreleasepool(|_| pump_events(&overlay.app, 0.25));
+        if last_reload.elapsed() >= std::time::Duration::from_secs(1) {
+            last_reload = std::time::Instant::now();
+            if let Ok(fresh) = Config::load() {
+                if !fresh.overlay.enabled {
+                    overlay.hide();
+                    return Ok(true);
+                }
+                *cfg = fresh;
+                last_rect = None;
+            }
+        }
         let mut dots = snapshot(&cfg.overlay, cfg.general.stale_after_secs, now_ms_u64());
         if dots.is_empty() {
             if overlay.visible {
@@ -273,7 +285,7 @@ fn run_loop(cfg: &Config, overlay: &mut Overlay) -> Result<bool, String> {
 }
 
 fn run_with_pool(quiet: bool) -> Result<i32, String> {
-    let cfg = Config::load()?;
+    let mut cfg = Config::load()?;
     if !cfg.overlay.enabled {
         if !quiet {
             println!("overlay is disabled in config ([overlay] enabled = false)");
@@ -291,10 +303,16 @@ fn run_with_pool(quiet: bool) -> Result<i32, String> {
         };
         first = false;
         let mut overlay = Overlay::new(mtm)?;
-        let empty = run_loop(&cfg, &mut overlay)?;
+        let empty = run_loop(&mut cfg, &mut overlay)?;
         drop(overlay);
         drop(lock);
         if !empty {
+            return Ok(0);
+        }
+        if let Ok(fresh) = Config::load() {
+            cfg = fresh;
+        }
+        if !cfg.overlay.enabled {
             return Ok(0);
         }
         // Close the event-vs-exit race: check once more after releasing the singleton lock.

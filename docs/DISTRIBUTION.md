@@ -6,10 +6,10 @@ Two channels, one binary: GitHub Releases (automatic) and npm/Bun wrappers (stag
 
 Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`, which:
 
-1. Builds `tring` with `--features http,serial,overlay` for
+1. Builds `tring` with `--features http,serial,overlay,tray` for
    `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `aarch64-apple-darwin`,
-   `x86_64-apple-darwin` and `x86_64-pc-windows-msvc` (the overlay uses the native backend on
-   each released platform: Win32, AppKit and X11/XWayland).
+   `x86_64-apple-darwin` and `x86_64-pc-windows-msvc` (the overlay and tray use native backends on
+   each released platform: Win32/AppKit/X11 and `tray-icon`/`ksni`).
 2. Refuses to continue unless `Cargo.toml`, `npm/package.json` (including all
    `optionalDependencies` versions) and the tag all carry the same version.
 3. Packages `tring-X.Y.Z-<target>.tar.gz` (or `.zip` on Windows) plus per-artifact checksums.
@@ -70,7 +70,7 @@ npm run build
 npm run typecheck
 
 # For each target you have built (host build needs no --target):
-cargo build --release --locked --features http,serial,overlay --target x86_64-unknown-linux-gnu
+cargo build --release --locked --features http,serial,overlay,tray --target x86_64-unknown-linux-gnu
 node scripts/stage-npm.js --target x86_64-unknown-linux-gnu     # -> npm/platforms/linux-x64/
 # Host build: node scripts/stage-npm.js
 
@@ -91,7 +91,7 @@ Platform keys: `win32-x64`, `win32-arm64`, `darwin-x64`, `darwin-arm64`, `linux-
 
 ## 3. Local installs
 
-- **cargo**: `cargo install --git https://github.com/oxamila/tring --features http,serial,overlay`
+- **cargo**: `cargo install --git https://github.com/oxamila/tring --features http,serial,overlay,tray`
 - **From a release archive**: download the archive for your target from the Releases page, unpack
   `tring` (or `tring.exe`), verify it against `SHA256SUMS.txt`, and put it on your `PATH`.
 

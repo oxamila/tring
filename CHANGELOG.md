@@ -31,6 +31,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   an X11 `DISPLAY` do not auto-start the overlay yet.
 - `tring clear [--agent X] [--session S] [--from-stdin]` removes recorded session state so stuck
   overlay dots disappear immediately, without waiting for `general.stale_after_secs`.
+- Optional `tray` Cargo feature (included in release builds) adding `tring tray`: a native
+  tray/menu-bar quick-settings process with a small menu to toggle status dots, pick dot/gap/
+  margin/done-hold/stale/debounce presets, send a test event, clear stuck sessions, open
+  `config.toml` or quit. Windows/macOS use `tray-icon`/`muda` (Win32 notification area and AppKit
+  `NSStatusItem`); Linux/BSD uses StatusNotifierItem over D-Bus (`ksni`, with vendored libdbus linked
+  statically). Config edits use `toml_edit` and preserve comments and rules; running overlays reload
+  config changes within about a second. `tring doctor` reports the tray feature and backend; the
+  default no-feature build stays unchanged.
 
 ### Changed
 
