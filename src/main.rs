@@ -95,7 +95,7 @@ enum Cmd {
     },
     /// Print integration snippets, or `--apply` to write config/sounds and patch the agent.
     Init {
-        /// claude | codex | aider | gemini | cursor | opencode
+        /// claude | codex | aider | gemini | qwen | cursor | opencode | pi | droid | copilot | crush
         target: Option<String>,
         /// Write config + bundled sounds, and patch the target's config file.
         #[arg(long)]
@@ -319,12 +319,14 @@ fn read_stdin_session() -> Option<String> {
     let mut buf = String::new();
     let _ = std::io::stdin().read_to_string(&mut buf);
     let v = serde_json::from_str::<serde_json::Value>(&buf).ok()?;
-    let s = v.get("session_id").and_then(|s| s.as_str())?;
-    if s.is_empty() {
-        None
-    } else {
-        Some(s.to_string())
+    for key in ["session_id", "sessionId", "conversation_id", "taskId"] {
+        if let Some(s) = v.get(key).and_then(|s| s.as_str()) {
+            if !s.is_empty() {
+                return Some(s.to_string());
+            }
+        }
     }
+    None
 }
 
 fn cmd_init(target: Option<String>, apply: bool) -> Result<i32, String> {
@@ -336,8 +338,11 @@ fn cmd_init(target: Option<String>, apply: bool) -> Result<i32, String> {
                     "tring init — pick a target, optionally with --apply:\n\n  \
                      tring init --apply claude     write config + sounds, patch ~/.claude/settings.json\n  \
                      tring init --apply opencode   write config + sounds, install the OpenCode V2 plugin\n  \
+                     tring init --apply pi         write config + sounds, install the Pi extension\n  \
+                     tring init --apply codex | gemini | qwen | droid | cursor | copilot | crush\n  \
+                                                   write config + sounds, install native hooks\n  \
                      tring init claude             print the snippet only\n  \
-                     tring init codex | aider | gemini | cursor\n\n\
+                     tring init codex | aider | gemini | qwen | cursor | opencode | pi | droid | copilot | crush\n\n\
                      Outputs available in config.toml: sound, notify, file, exec, osc, webhook, ntfy, serial.\n\
                      Stuck overlay dot? Run `tring clear` to remove recorded session state."
                 );
@@ -355,6 +360,30 @@ fn cmd_init(target: Option<String>, apply: bool) -> Result<i32, String> {
         Some(t) if t == "opencode" => {
             println!("{}", init::apply_opencode()?);
         }
+        Some(t) if t == "pi" || t == "pi-coding-agent" || t == "pi-agent" => {
+            println!("{}", init::apply_pi()?);
+        }
+        Some(t) if t == "codex" || t == "codex-cli" || t == "openai" => {
+            println!("{}", init::apply_codex()?);
+        }
+        Some(t) if t == "gemini" || t == "gemini-cli" => {
+            println!("{}", init::apply_gemini()?);
+        }
+        Some(t) if t == "qwen" || t == "qwen-code" => {
+            println!("{}", init::apply_qwen()?);
+        }
+        Some(t) if t == "droid" || t == "factory" || t == "factory-droid" => {
+            println!("{}", init::apply_droid()?);
+        }
+        Some(t) if t == "cursor" || t == "cursor-agent" => {
+            println!("{}", init::apply_cursor()?);
+        }
+        Some(t) if t == "copilot" || t == "github-copilot" || t == "copilot-cli" => {
+            println!("{}", init::apply_copilot()?);
+        }
+        Some(t) if t == "crush" => {
+            println!("{}", init::apply_crush()?);
+        }
         Some(t) => {
             println!("{}", init::print_snippet(&t)?);
         }
@@ -362,9 +391,11 @@ fn cmd_init(target: Option<String>, apply: bool) -> Result<i32, String> {
             println!("\nConfig + sounds are ready. Now pick an agent:\n");
             println!("  tring init claude --apply");
             println!("  tring init opencode --apply");
-            println!("  tring init codex");
-            println!("  tring init aider");
-            println!("  tring init cursor");
+            println!("  tring init pi --apply");
+            println!("  tring init codex --apply");
+            println!("  tring init gemini --apply");
+            println!("  tring init cursor --apply");
+            println!("  tring init --apply qwen | droid | copilot | crush");
             println!("\n  No hooks? Run `tring watch` — it polls for known agent processes.");
         }
     }

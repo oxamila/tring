@@ -27,6 +27,8 @@ pub const KNOWN: &[(&str, &str)] = &[
     ("qwen", "qwen"),
     ("droid", "droid"),
     ("copilot", "copilot"),
+    ("pi", "pi"),
+    ("pi-coding-agent", "pi"),
 ];
 
 fn agent_for(process: &str) -> Option<&'static str> {
@@ -146,6 +148,8 @@ mod tests {
         assert_eq!(agent_for("claude.exe"), Some("claude"));
         assert_eq!(agent_for("C:\\x\\codex.EXE"), None); // scan() passes plain names; base-name split happens in process_names
         assert_eq!(agent_for("codex"), Some("codex"));
+        assert_eq!(agent_for("pi.exe"), Some("pi"));
+        assert_eq!(agent_for("pi-coding-agent"), Some("pi"));
         assert_eq!(agent_for("notepad.exe"), None);
     }
 

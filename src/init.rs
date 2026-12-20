@@ -73,12 +73,22 @@ will merge these entries (existing hooks are kept; a .bak backup is written):
 StopFailure covers quota/API errors that skip Stop; SessionEnd clears the session state."#
         ),
         "codex" | "codex-cli" | "openai" => format!(
-            r#"Codex CLI — add to ~/.codex/config.toml (or $CODEX_HOME/config.toml):
+            r#"Codex CLI — install lifecycle hooks (recommended):
 
+  {e} init codex --apply
+
+writes ~/.codex/hooks.json (or $CODEX_HOME/hooks.json) and merges:
+  UserPromptSubmit  -> working
+  PermissionRequest -> waiting
+  PreToolUse        -> working
+  Stop / Interrupt  -> done
+
+Start a new Codex session and approve the hooks if Codex asks.
+
+Minimal alternative in ~/.codex/config.toml (done only):
   notify = ["{e}", "event", "done", "--agent", "codex"]
 
-Codex calls this command when a turn completes. For start/finish around a one-off run use the wrapper:
-
+Wrapper for a one-off run:
   {e} run --agent codex -- codex exec "fix the failing tests""#
         ),
         "aider" => format!(
@@ -91,19 +101,98 @@ Or wrap any run (reports working + done/error with exit code):
   {e} run --agent aider -- aider"#
         ),
         "gemini" | "gemini-cli" => format!(
-            r#"Gemini CLI — recent versions support hooks in ~/.gemini/settings.json.
-The schema differs between versions, so check your installed version's docs and wire these
-commands into the lifecycle hook (Stop/AfterTurn -> done, Notification -> waiting):
+            r#"Gemini CLI — install lifecycle hooks:
 
-  {e} event done    --agent gemini --from-stdin
-  {e} event waiting --agent gemini --from-stdin
-  {e} event working --agent gemini --from-stdin
+  {e} init gemini --apply
+
+writes ~/.gemini/settings.json and merges:
+  BeforeAgent  -> working
+  Notification -> waiting
+  BeforeTool   -> working
+  AfterAgent   -> done
+
+Restart Gemini CLI or reload hooks to pick up the changes.
 
 Zero-config alternative that always works:
-
   {e} run --agent gemini -- gemini"#
         ),
-        "cursor" | "windsurf" | "copilot" | "vscode" => format!(
+        "qwen" | "qwen-code" => format!(
+            r#"Qwen Code — install lifecycle hooks:
+
+  {e} init qwen --apply
+
+writes ~/.qwen/settings.json and merges:
+  UserPromptSubmit  -> working
+  PermissionRequest -> waiting
+  PreToolUse        -> working
+  Stop              -> done
+  StopFailure       -> error
+
+Restart Qwen Code or reload its hooks to pick up the changes.
+
+Wrapper alternative:
+  {e} run --agent qwen -- qwen"#
+        ),
+        "droid" | "factory" | "factory-droid" => format!(
+            r#"Droid (Factory) — install lifecycle hooks:
+
+  {e} init droid --apply
+
+writes ~/.factory/hooks.json and merges:
+  UserPromptSubmit -> working
+  Notification     -> waiting
+  PreToolUse       -> working
+  Stop             -> done
+
+Restart Droid to load the new hooks.
+
+Wrapper alternative:
+  {e} run --agent droid -- droid"#
+        ),
+        "cursor" | "cursor-agent" => format!(
+            r#"Cursor — install Agent hooks:
+
+  {e} init cursor --apply
+
+writes ~/.cursor/hooks.json and merges:
+  beforeSubmitPrompt -> working
+  stop               -> done
+
+Cursor reloads hooks.json automatically. Manual events or the wrapper also work:
+  {e} event working --agent cursor
+  {e} event done    --agent cursor
+  {e} run --agent cursor -- <cursor agent command>"#
+        ),
+        "copilot" | "github-copilot" | "copilot-cli" => format!(
+            r#"GitHub Copilot CLI — install user hooks:
+
+  {e} init copilot --apply
+
+writes $COPILOT_HOME/hooks/tring.json (default ~/.copilot/hooks/tring.json) and merges:
+  userPromptSubmitted -> working
+  agentStop           -> done
+
+Restart GitHub Copilot CLI to load the user hooks. This target is for the GitHub
+Copilot CLI, not the Microsoft 365 Copilot desktop/web app."#
+        ),
+        "crush" => format!(
+            r#"Crush — install hooks in the global crushrc:
+
+  {e} init crush --apply
+
+appends a managed block to ~/.config/crush/crushrc (or $CRUSH_GLOBAL_CONFIG):
+  TurnStart         -> working
+  PermissionRequest -> waiting
+  PermissionResult  -> working
+  TurnEnd / Interrupt -> done
+  StopFailure       -> error
+
+Restart Crush to load the hooks.
+
+Wrapper alternative:
+  {e} run --agent crush -- crush"#
+        ),
+        "windsurf" | "vscode" => format!(
             r#"{target} — IDE agents are best handled with the zero-config wrapper unless your version
 has hooks/notify settings you can point at these commands:
 
@@ -147,8 +236,31 @@ Manual alternative — call tring from anything:
 Wrapper (no plugin needed):
   {e} run --agent opencode -- opencode"#
         ),
+        "pi" | "pi-coding-agent" | "pi-agent" => format!(
+            r#"Pi coding agent — install the bundled extension:
+
+  {e} init pi --apply
+
+writes <agent-dir>/extensions/tring/index.ts, where <agent-dir> is
+$PI_CODING_AGENT_DIR or ~/.pi/agent. Pi auto-discovers the extension;
+run /reload or restart Pi.
+
+The extension reports:
+  agent_start      -> working
+  ui_prompt_start  -> waiting
+  ui_prompt_end    -> working (or done when Pi is idle)
+  agent_settled    -> done
+  session_shutdown -> done if Pi quits mid-run
+
+Manual alternative — call tring from any hook or script:
+  {e} event working --agent pi
+  {e} event done    --agent pi
+
+Wrapper (no extension needed):
+  {e} run --agent pi -- pi"#
+        ),
         _ => format!(
-            r#"Unknown target `{target}`. Known targets: claude, codex, aider, gemini, cursor, opencode.
+            r#"Unknown target `{target}`. Known targets: claude, codex, aider, gemini, qwen, cursor, opencode, pi, droid, copilot, crush.
 
 Any agent that can run a shell command at lifecycle points works. Use:
 
@@ -187,7 +299,7 @@ fn hook_entry(cmd: String) -> Value {
     json!({ "hooks": [ { "type": "command", "command": cmd } ] })
 }
 
-fn ensure_hook(hooks: &mut Value, event: &str, cmd: String) {
+fn ensure_event_entry(hooks: &mut Value, event: &str, entry: Value) {
     let arr = hooks
         .as_object_mut()
         .unwrap()
@@ -197,8 +309,96 @@ fn ensure_hook(hooks: &mut Value, event: &str, cmd: String) {
         if list.iter().any(already_wired) {
             return;
         }
-        list.push(hook_entry(cmd));
+        list.push(entry);
     }
+}
+
+fn ensure_hook(hooks: &mut Value, event: &str, cmd: String) {
+    ensure_event_entry(hooks, event, hook_entry(cmd));
+}
+
+fn read_json_object(path: &Path) -> Result<Value, String> {
+    if !path.exists() {
+        return Ok(json!({}));
+    }
+    let text = fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    if text.trim().is_empty() {
+        return Ok(json!({}));
+    }
+    let v: Value = serde_json::from_str(&text).map_err(|e| {
+        format!(
+            "{} is not valid JSON ({e}); not modifying it",
+            path.display()
+        )
+    })?;
+    if !v.is_object() {
+        return Err(format!(
+            "{} does not contain a JSON object; not modifying it",
+            path.display()
+        ));
+    }
+    Ok(v)
+}
+
+fn write_json_with_backup(path: &Path, root: &Value) -> Result<PathBuf, String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
+    backup(path);
+    let pretty = serde_json::to_string_pretty(root).map_err(|e| e.to_string())?;
+    fs::write(path, pretty + "\n").map_err(|e| format!("write {}: {e}", path.display()))?;
+    Ok(backup_path(path))
+}
+
+/// Merge `{"hooks": {Event: [matcher groups]}}` JSON (Claude/Codex/Gemini/Qwen/Droid style).
+fn apply_nested_hooks(path: &Path, events: &[(&str, String)]) -> Result<PathBuf, String> {
+    let mut root = read_json_object(path)?;
+    let hooks = root
+        .as_object_mut()
+        .unwrap()
+        .entry("hooks".to_string())
+        .or_insert_with(|| json!({}));
+    if !hooks.is_object() {
+        return Err(format!(
+            "existing `hooks` key in {} is not an object; not modifying it",
+            path.display()
+        ));
+    }
+    for (event, cmd) in events {
+        ensure_hook(hooks, event, cmd.clone());
+    }
+    write_json_with_backup(path, &root)
+}
+
+/// Merge `{"version": 1, "hooks": {Event: [flat hook entries]}}` JSON (Cursor/Copilot style).
+fn apply_flat_hooks(
+    path: &Path,
+    version: bool,
+    with_type: bool,
+    events: &[(&str, String)],
+) -> Result<PathBuf, String> {
+    let mut root = read_json_object(path)?;
+    let obj = root.as_object_mut().unwrap();
+    if version && !obj.contains_key("version") {
+        obj.insert("version".to_string(), json!(1));
+    }
+    let hooks = obj.entry("hooks".to_string()).or_insert_with(|| json!({}));
+    if !hooks.is_object() {
+        return Err(format!(
+            "existing `hooks` key in {} is not an object; not modifying it",
+            path.display()
+        ));
+    }
+    for (event, cmd) in events {
+        let entry = if with_type {
+            json!({ "type": "command", "command": cmd })
+        } else {
+            json!({ "command": cmd })
+        };
+        ensure_event_entry(hooks, event, entry);
+    }
+    write_json_with_backup(path, &root)
 }
 
 fn opencode_dir() -> PathBuf {
@@ -206,6 +406,15 @@ fn opencode_dir() -> PathBuf {
         return PathBuf::from(v).join("opencode");
     }
     paths::home().join(".config").join("opencode")
+}
+
+fn pi_dir() -> PathBuf {
+    if let Some(v) = std::env::var_os("PI_CODING_AGENT_DIR") {
+        if !v.is_empty() {
+            return PathBuf::from(v);
+        }
+    }
+    paths::home().join(".pi").join("agent")
 }
 
 /// OpenCode V2 server plugin. Plain object export: `Plugin.define` is the identity function,
@@ -366,6 +575,325 @@ pub fn apply_opencode() -> Result<String, String> {
     }
     notes.push("OpenCode reloads config live; start a session and watch `tring status`.".into());
     Ok(notes.join("\n"))
+}
+
+/// Pi coding-agent extension. Pi auto-discovers `extensions/tring/index.ts` under its agent
+/// directory; the extension spawns tring detached and never blocks Pi's event loop.
+const PI_EXTENSION: &str = r#"// Generated by `tring init pi --apply`. Delete this folder to uninstall.
+import { spawn } from "node:child_process"
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"
+
+const TRING = __TRING__
+
+type AnyContext = {
+  sessionManager?: { getSessionId?: () => string }
+  isIdle?: () => boolean
+}
+
+let active = false
+let waiting = false
+let lastKey = ""
+let lastAt = 0
+
+function sessionId(ctx: AnyContext): string {
+  try {
+    const id = ctx.sessionManager?.getSessionId?.()
+    if (id) return id
+  } catch {}
+  return "pi"
+}
+
+function report(state: string, ctx: AnyContext) {
+  const session = sessionId(ctx)
+  const now = Date.now()
+  const key = `${session}:${state}`
+  if (key === lastKey && now - lastAt < 1000) return
+  lastKey = key
+  lastAt = now
+  const args = ["event", state, "--agent", "pi", "--session", session]
+  try {
+    const child = spawn(TRING, args, {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    })
+    child.on("error", () => {})
+    child.unref()
+  } catch {}
+}
+
+export default function (pi: ExtensionAPI) {
+  pi.on("agent_start", async (_event, ctx) => {
+    active = true
+    report("working", ctx)
+  })
+
+  pi.on("agent_settled", async (_event, ctx) => {
+    active = false
+    waiting = false
+    report("done", ctx)
+  })
+
+  pi.on("ui_prompt_start", async (_event, ctx) => {
+    waiting = true
+    report("waiting", ctx)
+  })
+
+  pi.on("ui_prompt_end", async (_event, ctx) => {
+    if (!waiting) return
+    waiting = false
+    let idle = false
+    try {
+      idle = ctx.isIdle?.() ?? false
+    } catch {}
+    report(idle ? "done" : "working", ctx)
+  })
+
+  pi.on("session_shutdown", async (_event, ctx) => {
+    if (!active && !waiting) return
+    active = false
+    waiting = false
+    report("done", ctx)
+  })
+}
+"#;
+
+/// Install the Pi extension and tell the user how to load it.
+pub fn apply_pi() -> Result<String, String> {
+    let dir = pi_dir().join("extensions").join("tring");
+    fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let exe_path =
+        std::env::current_exe().map_err(|e| format!("cannot locate tring binary: {e}"))?;
+    let exe_str = exe_path.to_string_lossy().replace('\\', "/");
+    let exe_lit = serde_json::to_string(&exe_str).map_err(|e| e.to_string())?;
+    let source = PI_EXTENSION.replace("__TRING__", &exe_lit);
+    let file = dir.join("index.ts");
+    fs::write(&file, source).map_err(|e| format!("write {}: {e}", file.display()))?;
+    Ok(format!(
+        "wrote {}\nRestart Pi or run /reload to load the extension; then check `tring status`.",
+        file.display()
+    ))
+}
+
+fn env_or(var: &str, fallback: PathBuf) -> PathBuf {
+    std::env::var_os(var)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or(fallback)
+}
+
+fn hook_events(
+    e: &str,
+    agent: &str,
+    events: &[(&'static str, &str)],
+) -> Vec<(&'static str, String)> {
+    events
+        .iter()
+        .map(|(ev, state)| {
+            (
+                *ev,
+                format!("{e} event {state} --agent {agent} --from-stdin"),
+            )
+        })
+        .collect()
+}
+
+/// Install Claude-style lifecycle hooks in `<codex_home>/hooks.json`.
+pub fn apply_codex() -> Result<String, String> {
+    let e = exe();
+    let path = env_or("CODEX_HOME", paths::home().join(".codex")).join("hooks.json");
+    let events = hook_events(
+        &e,
+        "codex",
+        &[
+            ("UserPromptSubmit", "working"),
+            ("PermissionRequest", "waiting"),
+            ("PreToolUse", "working"),
+            ("Stop", "done"),
+            ("Interrupt", "done"),
+        ],
+    );
+    let bak = apply_nested_hooks(&path, &events)?;
+    Ok(format!(
+        "updated {} (backup: {})\nStart a new Codex session and approve the hooks if Codex asks.",
+        path.display(),
+        bak.display()
+    ))
+}
+
+/// Merge lifecycle hooks into `~/.gemini/settings.json`.
+pub fn apply_gemini() -> Result<String, String> {
+    let e = exe();
+    let path = paths::home().join(".gemini").join("settings.json");
+    let events = hook_events(
+        &e,
+        "gemini",
+        &[
+            ("BeforeAgent", "working"),
+            ("Notification", "waiting"),
+            ("BeforeTool", "working"),
+            ("AfterAgent", "done"),
+        ],
+    );
+    let bak = apply_nested_hooks(&path, &events)?;
+    Ok(format!(
+        "updated {} (backup: {})\nRestart Gemini CLI or reload hooks to pick up the changes.",
+        path.display(),
+        bak.display()
+    ))
+}
+
+/// Merge lifecycle hooks into `~/.qwen/settings.json`.
+pub fn apply_qwen() -> Result<String, String> {
+    let e = exe();
+    let path = paths::home().join(".qwen").join("settings.json");
+    let events = hook_events(
+        &e,
+        "qwen",
+        &[
+            ("UserPromptSubmit", "working"),
+            ("PermissionRequest", "waiting"),
+            ("PreToolUse", "working"),
+            ("Stop", "done"),
+            ("StopFailure", "error"),
+        ],
+    );
+    let bak = apply_nested_hooks(&path, &events)?;
+    Ok(format!(
+        "updated {} (backup: {})\nRestart Qwen Code or reload its hooks to pick up the changes.",
+        path.display(),
+        bak.display()
+    ))
+}
+
+/// Install Droid/Factory lifecycle hooks in `~/.factory/hooks.json`.
+pub fn apply_droid() -> Result<String, String> {
+    let e = exe();
+    let path = paths::home().join(".factory").join("hooks.json");
+    let events = hook_events(
+        &e,
+        "droid",
+        &[
+            ("UserPromptSubmit", "working"),
+            ("Notification", "waiting"),
+            ("PreToolUse", "working"),
+            ("Stop", "done"),
+        ],
+    );
+    let bak = apply_nested_hooks(&path, &events)?;
+    Ok(format!(
+        "updated {} (backup: {})\nRestart Droid to load the new hooks.",
+        path.display(),
+        bak.display()
+    ))
+}
+
+/// Install Cursor agent hooks in `~/.cursor/hooks.json`.
+pub fn apply_cursor() -> Result<String, String> {
+    let e = exe();
+    let path = paths::home().join(".cursor").join("hooks.json");
+    let events = hook_events(
+        &e,
+        "cursor",
+        &[("beforeSubmitPrompt", "working"), ("stop", "done")],
+    );
+    let bak = apply_flat_hooks(&path, true, false, &events)?;
+    Ok(format!(
+        "updated {} (backup: {})\nCursor reloads hooks.json automatically.",
+        path.display(),
+        bak.display()
+    ))
+}
+
+/// Install GitHub Copilot CLI user hooks in `<copilot_home>/hooks/tring.json`.
+pub fn apply_copilot() -> Result<String, String> {
+    let e = exe();
+    let path = env_or("COPILOT_HOME", paths::home().join(".copilot"))
+        .join("hooks")
+        .join("tring.json");
+    let events = hook_events(
+        &e,
+        "copilot",
+        &[("userPromptSubmitted", "working"), ("agentStop", "done")],
+    );
+    let bak = apply_flat_hooks(&path, true, true, &events)?;
+    Ok(format!(
+        "updated {} (backup: {})\nRestart GitHub Copilot CLI to load the user hooks.",
+        path.display(),
+        bak.display()
+    ))
+}
+
+fn crush_config_dir() -> PathBuf {
+    if let Some(v) = std::env::var_os("CRUSH_GLOBAL_CONFIG") {
+        if !v.is_empty() {
+            return PathBuf::from(v);
+        }
+    }
+    #[cfg(windows)]
+    let base = paths::home().join(".config");
+    #[cfg(not(windows))]
+    let base = env_or("XDG_CONFIG_HOME", paths::home().join(".config"));
+    base.join("crush")
+}
+
+fn shell_single_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// Add tring hooks to Crush's global `crushrc` (Bash config).
+pub fn apply_crush() -> Result<String, String> {
+    const START: &str = "# >>> tring hooks >>>";
+    const END: &str = "# <<< tring hooks <<<";
+    let e = exe();
+    let path = crush_config_dir().join("crushrc");
+    let mut block = String::from(START);
+    block.push('\n');
+    for (event, name, state) in [
+        ("TurnStart", "tring-working", "working"),
+        ("PermissionRequest", "tring-waiting", "waiting"),
+        ("PermissionResult", "tring-resumed", "working"),
+        ("TurnEnd", "tring-done", "done"),
+        ("StopFailure", "tring-error", "error"),
+        ("Interrupt", "tring-interrupted", "done"),
+    ] {
+        let cmd = shell_single_quote(&format!("{e} event {state} --agent crush --from-stdin"));
+        block.push_str(&format!("hook add {event} --name {name} --command {cmd}\n"));
+    }
+    block.push_str(END);
+    block.push('\n');
+
+    let text = if path.exists() {
+        fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?
+    } else {
+        String::new()
+    };
+    let new_text = if let (Some(start), Some(end)) = (text.find(START), text.find(END)) {
+        let end = end + END.len();
+        let end = if text[end..].starts_with("\r\n") {
+            end + 2
+        } else if text[end..].starts_with('\n') {
+            end + 1
+        } else {
+            end
+        };
+        format!("{}{}{}", &text[..start], block, &text[end..])
+    } else if text.trim().is_empty() {
+        block
+    } else {
+        format!("{}\n\n{}", text.trim_end(), block)
+    };
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
+    backup(&path);
+    fs::write(&path, new_text).map_err(|e| format!("write {}: {e}", path.display()))?;
+    Ok(format!(
+        "updated {} (backup: {})\nRestart Crush to load the hooks.",
+        path.display(),
+        backup_path(&path).display()
+    ))
 }
 
 /// Merge tring hooks into ~/.claude/settings.json, preserving everything else.

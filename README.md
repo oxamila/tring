@@ -91,6 +91,8 @@ Publishing and staging steps are in [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md)
 tring init --apply              # writes config.toml + bundled chimes, prints next steps
 tring init claude --apply       # additionally patches ~/.claude/settings.json
 tring init opencode --apply     # installs the OpenCode V2 plugin
+tring init pi --apply           # installs the Pi extension
+tring init codex --apply        # also: gemini, qwen, droid, cursor, copilot, crush
 tring test                      # fires a sample event; you should hear it
 tring doctor                    # checks config, sounds, state dir, enabled features
 tring watch --once              # shows which known agents are running right now
@@ -101,11 +103,21 @@ tring watch --once              # shows which known agents are running right now
 | Agent | How | Command |
 | --- | --- | --- |
 | **Claude Code** | hooks (`UserPromptSubmit`, `Notification`, `Stop`, `StopFailure`, `Interrupt`, `SessionEnd`) | `tring init claude --apply` |
-| **Codex CLI** | `notify = [...]` in `~/.codex/config.toml` | `tring init codex` |
+| **Codex CLI** | lifecycle hooks in `~/.codex/hooks.json` | `tring init codex --apply` |
 | **Aider** | `--notifications-command` | `tring init aider` |
 | **OpenCode (V2)** | server plugin via `ctx.event.subscribe` | `tring init opencode --apply` |
-| **Gemini CLI** | lifecycle hooks (schema varies by version) | `tring init gemini` |
-| **Cursor, Windsurf, Copilot, anything else** | wrapper, or `tring watch` with no config | `tring run --agent cursor -- <cmd>` / `tring watch` |
+| **Pi** | extension via Pi lifecycle events | `tring init pi --apply` |
+| **Gemini CLI** | lifecycle hooks in `~/.gemini/settings.json` | `tring init gemini --apply` |
+| **Qwen Code** | lifecycle hooks in `~/.qwen/settings.json` | `tring init qwen --apply` |
+| **Droid (Factory)** | lifecycle hooks in `~/.factory/hooks.json` | `tring init droid --apply` |
+| **Cursor** | Agent hooks in `~/.cursor/hooks.json` | `tring init cursor --apply` |
+| **GitHub Copilot CLI** | user hooks in `~/.copilot/hooks/tring.json` | `tring init copilot --apply` |
+| **Crush** | hooks in the global `crushrc` | `tring init crush --apply` |
+| **Windsurf, VS Code, anything else** | wrapper, or `tring watch` with no config | `tring run --agent windsurf -- <cmd>` / `tring watch` |
+
+The `copilot` target is for the **GitHub Copilot CLI** (`~/.copilot/hooks/tring.json`). The
+**Microsoft 365 Copilot** desktop/web app has no shell or hook lifecycle and is not supported;
+neither is a GUI-only chat app. Use `tring watch` or `tring run` for tools without hooks.
 
 `tring init` never replaces your agent configuration: it merges into `hooks` (Claude Code), keeps
 existing entries, writes a `.bak` backup first, and uses the absolute path of the binary so hooks
@@ -139,6 +151,46 @@ fields), so unknown or renamed events are ignored instead of breaking it.
 The plugin launches the binary detached and never blocks the event loop. Repeated `working`
 signals inside `debounce_ms` are coalesced by tring.
 
+### Pi extension
+
+`tring init pi --apply` writes `<agent-dir>/extensions/tring/index.ts`, where `<agent-dir>` is
+`$PI_CODING_AGENT_DIR` or `~/.pi/agent`. Pi auto-discovers the extension; run `/reload` or restart
+Pi to load it. No settings file is modified and the binary path is embedded, so it works with a
+minimal `PATH`.
+
+Event mapping (Pi):
+
+| Pi event | tring state |
+| --- | --- |
+| `agent_start` | `working` |
+| `ui_prompt_start` | `waiting` |
+| `ui_prompt_end` | `working`, or `done` if Pi is idle |
+| `agent_settled` | `done` |
+| `session_shutdown` while active | `done` |
+
+The extension launches `tring` detached and never blocks Pi's event loop. It uses Pi's final
+`agent_settled` boundary (not `agent_end`, which can still be followed by retries, compaction or
+queued messages), and clears the session if Pi quits mid-run.
+
+### Other hook-based CLI agents
+
+`--apply` merges hooks into existing JSON config without removing unrelated settings, writes a
+`.bak` backup before editing, and is idempotent when re-run:
+
+| Command | File | Hook events |
+| --- | --- | --- |
+| `tring init codex --apply` | `$CODEX_HOME/hooks.json` or `~/.codex/hooks.json` | `UserPromptSubmit`/`PreToolUse` → `working`, `PermissionRequest` → `waiting`, `Stop`/`Interrupt` → `done` |
+| `tring init gemini --apply` | `~/.gemini/settings.json` | `BeforeAgent`/`BeforeTool` → `working`, `Notification` → `waiting`, `AfterAgent` → `done` |
+| `tring init qwen --apply` | `~/.qwen/settings.json` | `UserPromptSubmit`/`PreToolUse` → `working`, `PermissionRequest` → `waiting`, `Stop` → `done`, `StopFailure` → `error` |
+| `tring init droid --apply` | `~/.factory/hooks.json` | `UserPromptSubmit`/`PreToolUse` → `working`, `Notification` → `waiting`, `Stop` → `done` |
+| `tring init cursor --apply` | `~/.cursor/hooks.json` | `beforeSubmitPrompt` → `working`, `stop` → `done` |
+| `tring init copilot --apply` | `$COPILOT_HOME/hooks/tring.json` or `~/.copilot/hooks/tring.json` | `userPromptSubmitted` → `working`, `agentStop` → `done` |
+| `tring init crush --apply` | `$CRUSH_GLOBAL_CONFIG/crushrc` or `~/.config/crush/crushrc` | `TurnStart`/`PermissionResult` → `working`, `PermissionRequest` → `waiting`, `TurnEnd`/`Interrupt` → `done`, `StopFailure` → `error` |
+
+`--from-stdin` reads the session id from `session_id`, `sessionId`, `conversation_id`, or `taskId`,
+whichever the agent's hook payload provides. Restart the agent (or run its hook reload command)
+after applying hooks.
+
 ### Stuck overlay dots
 
 If an agent dies or ends a turn without sending a finishing event, its last dot stays visible
@@ -160,7 +212,7 @@ tring watch --once   # just print what is running
 ```
 
 Polls the process table for `claude`, `codex`, `aider`, `gemini`, `cursor`, `windsurf`, `opencode`,
-`cline`, `crush`, `goose`, `amp`, `qwen`, `droid` and `copilot`. It cannot see individual turns
+`cline`, `crush`, `goose`, `amp`, `qwen`, `droid`, `copilot` and `pi`. It cannot see individual turns
 (one long-lived process is "working" until it exits), which is why hooks are still better where
 they exist.
 
@@ -169,14 +221,13 @@ they exist.
 | Command | Purpose |
 | --- | --- |
 | `tring event <working\|waiting\|done\|error> --agent X [--session S] [--message M] [--duration-ms N]` | Report an event. The primitive everything else uses. |
-| `tring event ... --from-stdin` | Read the agent's hook JSON on stdin and take `session_id` from it (Claude Code style). |
+| `tring event ... --from-stdin` | Read the agent's hook JSON on stdin and take the session id (`session_id`, `sessionId`, `conversation_id`, or `taskId`). |
 | `tring event ... --dry-run` | Print what each rule would do, execute nothing. Use this when debugging config. |
 | `tring run --agent X -- <command...>` | Wrap any process: emits `working`, then `done` or `error` with exit code and duration. Propagates the child's exit code. With `--dry-run`, prints planned outputs and the command without executing it. |
 | `tring watch [--interval-ms 2000] [--once]` | Poll the process table for known agents and report start/finish. |
 | `tring status [--json]` | Aggregate state plus per-session detail. |
-| `tring overlay` | Run the always-on-top status-dot overlay until no visible sessions remain. |
 | `tring clear [--agent X] [--session S] [--from-stdin]` | Remove recorded session state so stuck overlay dots disappear immediately (all sessions when no filter is given). |
-| `tring overlay` | Run the Windows status-dot overlay until no visible sessions remain. |
+| `tring overlay` | Run the always-on-top status-dot overlay until no visible sessions remain. |
 | `tring test` | Sample `done` event. |
 | `tring init [target] [--apply]` | Print or install integration snippets and configuration. |
 | `tring doctor` | Environment and config check. |
