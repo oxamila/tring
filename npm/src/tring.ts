@@ -57,8 +57,8 @@ if (!binary) {
   console.error(
     `tring: the ${pkg} package is missing for ${key}.\n` +
       (isBun
-        ? `Bun installs optional dependencies by default; if you used --no-optional, reinstall:\n  bun add -g tring`
-        : `This usually means optional dependencies were skipped. Reinstall:\n  npm i -g tring --include=optional`) +
+        ? `Bun installs optional dependencies by default; if you used --no-optional, reinstall:\n  bun add -g @oxamila/tring`
+        : `This usually means optional dependencies were skipped. Reinstall:\n  npm i -g @oxamila/tring --include=optional`) +
       `\nIf the problem persists, your platform/arch may not have a prebuilt binary yet.`
   );
   process.exit(1);

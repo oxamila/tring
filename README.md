@@ -73,14 +73,14 @@ compiles cleanly but has no backend yet.
 
 ### Package managers (npm, Bun, pnpm)
 
-The launcher package and per-platform binary packages live in [`npm/`](npm/) and are ready to
-publish; they are not yet on the npm registry. Once published, the same wrapper works with any of:
+The launcher package (`@oxamila/tring`) and per-platform binary packages live in [`npm/`](npm/)
+and are published on npm. The same wrapper works with any of:
 
 | Runtime | Install | One-off |
 | --- | --- | --- |
-| npm | `npm i -g tring` | `npx tring init` |
-| Bun | `bun add -g tring` | `bunx tring init` |
-| pnpm | `pnpm add -g tring` | `pnpm dlx tring init` |
+| npm | `npm i -g @oxamila/tring` | `npx @oxamila/tring init` |
+| Bun | `bun add -g @oxamila/tring` | `bunx @oxamila/tring init` |
+| pnpm | `pnpm add -g @oxamila/tring` | `pnpm dlx @oxamila/tring init` |
 
 Publishing and staging steps are in [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
 

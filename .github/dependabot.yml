@@ -23,9 +23,8 @@ updates:
       actions:
         patterns: ["*"]
 
-  # The npm wrapper (npm/package.json) has no third-party dependencies — only
-  # optionalDependencies on our own @oxamila/tring-<platform> packages, which are not on
-  # the registry yet. Root npm dependencies are build-only TypeScript tooling.
+  # Root npm dependencies and npm/ wrapper optionalDependencies are our own
+  # @oxamila/tring-<platform> packages plus build-only TypeScript tooling.
   - package-ecosystem: npm
     directory: "/"
     schedule:
@@ -35,4 +34,14 @@ updates:
       npm-dev-dependencies:
         patterns: ["*"]
 
-  # Re-enable the npm ecosystem for npm/ once the platform packages are published.
+  - package-ecosystem: npm
+    directory: "/npm"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      npm-wrapper-dependencies:
+        patterns: ["*"]
+    ignore:
+      # Platform package versions are bumped manually in lockstep with the wrapper.
+      - dependency-name: "@oxamila/tring-*"

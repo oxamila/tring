@@ -1,5 +1,5 @@
 {
-  "name": "tring",
+  "name": "@oxamila/tring",
   "version": "0.2.2",
   "description": "Tiny status indicator for any coding agent: sound, notifications, phone push, webhooks and serial/USB signals.",
   "license": "MIT",

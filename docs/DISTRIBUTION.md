@@ -43,7 +43,7 @@ Never move or re-push an existing tag; cut a new patch version instead.
 
 ## 2. npm / Bun wrapper — staged, published manually
 
-npm/ is the launcher package (`tring`), and each platform gets its own tiny package
+npm/ is the launcher package (`@oxamila/tring`), and each platform gets its own tiny package
 `@oxamila/tring-<os>-<arch>` carrying only the binary. The launcher source is TypeScript
 (`npm/src/tring.ts`), compiled to `npm/bin/tring.js`; the staging script source is
 `scripts/stage-npm.ts`, compiled to `scripts/stage-npm.js`. Both compiled files are git-ignored.
@@ -52,9 +52,9 @@ in `npm/package.json` let npm, pnpm and Bun install only the package matching th
 
 | Runtime | Install | One-off |
 | --- | --- | --- |
-| npm | `npm i -g tring` | `npx tring init` |
-| Bun | `bun add -g tring` | `bunx tring init` |
-| pnpm | `pnpm add -g tring` | `pnpm dlx tring init` |
+| npm | `npm i -g @oxamila/tring` | `npx @oxamila/tring init` |
+| Bun | `bun add -g @oxamila/tring` | `bunx @oxamila/tring init` |
+| pnpm | `pnpm add -g @oxamila/tring` | `pnpm dlx @oxamila/tring init` |
 
 The launcher runs unchanged under Node and Bun. It resolves the binary three ways (direct subpath,
 via `package.json`, manual `node_modules` walk) to cover npm, Bun global installs and pnpm's
@@ -76,7 +76,7 @@ node scripts/stage-npm.js --target x86_64-unknown-linux-gnu     # -> npm/platfor
 
 # Publish every platform package FIRST, then the wrapper:
 npm publish npm/platforms/<platform> --access public             # @oxamila/tring-<platform>
-npm publish npm --access public                                  # tring
+(cd npm && npm publish --access public)                          # @oxamila/tring
 ```
 
 `scripts/stage-npm.js` stamps the version from `npm/package.json`, sets `os`/`cpu` so npm filters
