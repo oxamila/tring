@@ -16,6 +16,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Unix builds use a state-directory `flock` lock file for singleton auto-start and detached
   spawning; `TRING_NO_OVERLAY=1` still disables auto-start. Native Wayland-only sessions without
   an X11 `DISPLAY` do not auto-start the overlay yet.
+- `tring clear [--agent X] [--session S] [--from-stdin]` removes recorded session state so stuck
+  overlay dots disappear immediately, without waiting for `general.stale_after_secs`.
 
 ### Changed
 
@@ -25,6 +27,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Publish the npm wrapper as `@oxamila/tring` (npm rejects unscoped `tring` as too similar to
   existing names); update install commands and the `npm publish` docs to run from inside `npm/`.
+
+### Fixed
+
+- Claude Code integration now also wires `StopFailure` (quota/API errors) to `error`, `Interrupt`
+  to `done`, and `SessionEnd` to `tring clear --from-stdin`. Turns that end without `Stop` no
+  longer leave the overlay showing a blue `working` dot until the session goes stale.
 
 ## [0.2.2] - 2026-12-19
 
