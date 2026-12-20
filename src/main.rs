@@ -4,6 +4,7 @@ mod init;
 mod output;
 mod overlay;
 mod paths;
+mod tray;
 mod watch;
 
 use clap::{Parser, Subcommand};
@@ -111,6 +112,8 @@ enum Cmd {
         #[arg(long, hide = true)]
         quiet: bool,
     },
+    /// Run a native tray/menu-bar quick settings menu (build with `--features tray`).
+    Tray,
 }
 
 fn main() {
@@ -298,6 +301,7 @@ fn run(cli: Cli) -> Result<i32, String> {
         Cmd::Init { target, apply } => cmd_init(target, apply),
         Cmd::Doctor => cmd_doctor(),
         Cmd::Overlay { quiet } => overlay::run(quiet),
+        Cmd::Tray => tray::run(),
         Cmd::Sounds => {
             let notes = init::write_assets(false)?;
             if notes.is_empty() {
@@ -440,10 +444,11 @@ fn cmd_doctor() -> Result<i32, String> {
     #[cfg(all(unix, not(target_os = "macos")))]
     println!("platform:  linux/unix (sound via pw-play/paplay/aplay, notify via notify-send)");
     println!(
-        "features:  http={} serial={} overlay={}",
+        "features:  http={} serial={} overlay={} tray={}",
         cfg!(feature = "http"),
         cfg!(feature = "serial"),
-        cfg!(feature = "overlay")
+        cfg!(feature = "overlay"),
+        cfg!(feature = "tray")
     );
     match &cfg {
         Ok(c) => println!(
@@ -457,6 +462,7 @@ fn cmd_doctor() -> Result<i32, String> {
         ),
         Err(_) => println!("overlay:   backend={}", overlay::backend_label()),
     }
+    println!("tray:      backend={}", tray::backend_label());
     Ok(if cfg.is_ok() { 0 } else { 1 })
 }
 

@@ -58,19 +58,21 @@ Archives: `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-apple
 
 ### From source
 
-Rust 1.75 or newer:
+Rust 1.75 or newer. On Linux, building `serial`/`tray` needs `pkg-config`, `libudev-dev` and
+`libdbus-1-dev` (libdbus is linked statically, so the resulting binary has no libdbus runtime
+dependency):
 
 ```bash
-cargo install --git https://github.com/oxamila/tring --features http,serial,overlay
+cargo install --git https://github.com/oxamila/tring --features http,serial,overlay,tray
 # or, in a clone:
-cargo build --release --features http,serial,overlay
+cargo build --release --features http,serial,overlay,tray
 ```
 
 `http` adds `webhook:` and `ntfy:` outputs; `serial` adds the USB-serial output; `overlay` adds the
-always-on-top dot overlay (native Windows, macOS AppKit and Linux/BSD X11 including XWayland). All
-are optional so a minimal build stays small (`--no-default-features` is the default build). Native
-Wayland-only sessions without an X11 `DISPLAY` do not show dots yet; under XWayland the X11
-backend works.
+always-on-top dot overlay (native Windows, macOS AppKit and Linux/BSD X11 including XWayland); `tray`
+adds `tring tray`, a native tray/menu-bar quick-settings menu. All are optional so a minimal build
+stays small (`--no-default-features` is the default build). Native Wayland-only sessions without an
+X11 `DISPLAY` do not show dots yet; under XWayland the X11 backend works.
 
 ### Package managers (npm, Bun, pnpm)
 
@@ -228,6 +230,7 @@ they exist.
 | `tring status [--json]` | Aggregate state plus per-session detail. |
 | `tring clear [--agent X] [--session S] [--from-stdin]` | Remove recorded session state so stuck overlay dots disappear immediately (all sessions when no filter is given). |
 | `tring overlay` | Run the always-on-top status-dot overlay until no visible sessions remain. |
+| `tring tray` | Run a native tray/menu-bar quick settings menu (build with `--features tray`). |
 | `tring test` | Sample `done` event. |
 | `tring init [target] [--apply]` | Print or install integration snippets and configuration. |
 | `tring doctor` | Environment and config check. |
@@ -339,6 +342,35 @@ no dots remain. `tring overlay` runs it manually; it exits when there is nothing
 `TRING_NO_OVERLAY=1` to disable auto-start. `tring doctor` reports the feature, backend and
 `[overlay]` settings.
 
+### Tray quick settings (Windows, macOS, Linux)
+
+Builds with `--features tray` (including the release archives) add `tring tray`: a small native
+tray/menu-bar process with no WebView and no Tauri runtime. Right-click (Windows) or click the
+status item (macOS) or tray icon (Linux/BSD StatusNotifierItem) to:
+
+- toggle status dots (`[overlay] enabled`)
+- choose dot size, gap, margin, done-hold timeout, stale-session timeout and debounce presets
+- send a test event, clear stuck sessions, open `config.toml`, or quit
+
+Every change rewrites only the matching key in `config.toml` with `toml_edit`, so comments,
+formatting and rules are preserved. The tray process does not replace the one-shot event path; it
+runs only while you keep `tring tray` open. `tring doctor` reports the `tray` feature and backend.
+
+Platform details:
+
+- **Windows:** native notification area via Win32 (`tray-icon`); may appear inside the `^` overflow
+  area.
+- **macOS:** `NSStatusItem` menu in the menu bar (accessory app, no Dock icon); users can hide it
+  via System Settings → Menu Bar.
+- **Linux/BSD:** StatusNotifierItem over D-Bus (`ksni`); works on KDE Plasma, XFCE and Ubuntu's
+  pre-enabled AppIndicator extension. Plain GNOME without that extension has no tray host, so use
+  `config.toml` / `tring clear` there. Source builds on Linux need `libdbus-1-dev` at build time
+  (the shipped binary links the vendored libdbus statically).
+
+Overlay config changes are picked up by a running overlay process within about a second; changes to
+timeouts/debounce apply to new events immediately. If you hide the tray icon or run on plain GNOME,
+editing `config.toml` directly always works.
+
 ## Hardware: ESP32 over USB serial
 
 No custom protocol, no drivers. Flash
@@ -380,8 +412,8 @@ opening a PR. Releases are cut from `v*` tags — see [docs/DISTRIBUTION.md](doc
 
 ```bash
 cargo fmt --all -- --check
-cargo clippy --all-targets --features http,serial,overlay -- -D warnings
-cargo test --release --features http,serial,overlay
+cargo clippy --all-targets --features http,serial,overlay,tray -- -D warnings
+cargo test --release --features http,serial,overlay,tray
 
 # When touching npm/ or scripts/
 npm ci

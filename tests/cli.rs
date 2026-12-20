@@ -537,6 +537,13 @@ fn doctor_reports_overlay_config() {
         so.contains(&format!("overlay={}", cfg!(feature = "overlay"))),
         "{so}"
     );
+    assert!(
+        so.contains(&format!("tray={}", cfg!(feature = "tray"))),
+        "{so}"
+    );
+    assert!(so.contains("tray:      backend="), "{so}");
+    #[cfg(not(feature = "tray"))]
+    assert!(so.contains("tray:      backend=not built"), "{so}");
     #[cfg(not(feature = "overlay"))]
     assert!(so.contains("backend=not built"), "{so}");
     #[cfg(all(feature = "overlay", windows))]

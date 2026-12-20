@@ -46,13 +46,14 @@ merges.
 2. Install Rust 1.75 or newer (stable toolchain). Node 18+ with npm (and/or Bun 1.1+) is optional
    and only needed for the TypeScript npm launcher (`npm/src/tring.ts`) and staging script
    (`scripts/stage-npm.ts`).
-   - On Linux, the `serial` feature needs `pkg-config` and `libudev-dev`; audio uses
+   - On Linux, the `serial` feature needs `pkg-config` and `libudev-dev`, and the `tray` feature
+     needs `libdbus-1-dev` at build time (libdbus is linked statically); audio uses
      `pw-play`, `paplay`, or `aplay`; notifications use `notify-send`.
 3. Build and test:
 
    ```bash
-   cargo build --release --features http,serial,overlay
-   cargo test --release --features http,serial,overlay
+   cargo build --release --features http,serial,overlay,tray
+   cargo test --release --features http,serial,overlay,tray
    npm ci
    npm run typecheck
    npm run build
@@ -62,10 +63,11 @@ The npm source files are TypeScript; `npm run build` compiles them into git-igno
 `npm/bin/tring.js` and `scripts/stage-npm.js` for Node 18+ and Bun. Never commit those compiled
 outputs.
 
-The `http`, `serial`, and `overlay` features are optional. The default build must stay small and
-dependency-light (`cargo test --release` covers it). The `overlay` backend is native on Windows
-(Win32), macOS (AppKit) and Linux/BSD X11 (including XWayland); other platforms compile it as an
-unavailable stub and still share the model tests.
+The `http`, `serial`, `overlay`, and `tray` features are optional. The default build must stay
+small and dependency-light (`cargo test --release` covers it). The `overlay` backend is native on
+Windows (Win32), macOS (AppKit) and Linux/BSD X11 (including XWayland); the `tray` backend is native
+on Windows/macOS (`tray-icon`/`muda`) and Linux/BSD (`ksni` StatusNotifierItem). Other platforms
+compile them as unavailable stubs and still share the model tests.
 
 ### Sandbox your manual tests
 
@@ -139,8 +141,8 @@ Run the same checks CI runs and make them pass locally:
 
 ```bash
 cargo fmt --all -- --check
-cargo clippy --all-targets --features http,serial,overlay -- -D warnings
-cargo test --release --features http,serial,overlay
+cargo clippy --all-targets --features http,serial,overlay,tray -- -D warnings
+cargo test --release --features http,serial,overlay,tray
 cargo test --release
 npm ci
 npm run typecheck
