@@ -1,13 +1,15 @@
 mod config;
 mod event;
 mod init;
+mod install;
 mod output;
 mod overlay;
 mod paths;
 mod tray;
+mod update;
 mod watch;
 
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::Instant;
@@ -20,11 +22,18 @@ use output::Ctx;
 #[command(
     name = "tring",
     version,
+    disable_version_flag = true,
     about = "Tiny status indicator for any coding agent"
 )]
 struct Cli {
+    /// Print version, install method and update status
+    #[arg(short = 'v', action = clap::ArgAction::SetTrue)]
+    verbose_version: bool,
+    /// Print just the version (one line, same as -V)
+    #[arg(short = 'V', long = "version", action = clap::ArgAction::SetTrue)]
+    plain_version: bool,
     #[command(subcommand)]
-    cmd: Cmd,
+    cmd: Option<Cmd>,
 }
 
 #[derive(Subcommand)]
@@ -114,10 +123,27 @@ enum Cmd {
     },
     /// Run a native tray/menu-bar quick settings menu (build with `--features tray`).
     Tray,
+    /// Print version, install method and update status.
+    Version,
+    /// Show the manual upgrade command for a newer release (never self-replaces).
+    Update {
+        /// stable | beta | alpha | latest
+        channel: Option<String>,
+        /// Check for an exact version, e.g. 0.3.0-beta.2
+        #[arg(long)]
+        version: Option<String>,
+        /// Report status only; do not print the upgrade command.
+        #[arg(long)]
+        check: bool,
+        /// Print machine-readable JSON.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn main() {
     let cli = Cli::parse();
+    let wants_notice = cli.cmd.as_ref().map(notice_for).unwrap_or(false);
     let code = match run(cli) {
         Ok(code) => code,
         Err(e) => {
@@ -125,11 +151,36 @@ fn main() {
             1
         }
     };
+    if wants_notice && code == 0 {
+        update::after_command();
+    }
     std::process::exit(code);
 }
 
+/// Cached update notices are only shown after interactive setup/diagnostic commands, never
+/// from hooks, `run`, `watch`, the overlay, the tray or `clear`.
+fn notice_for(cmd: &Cmd) -> bool {
+    matches!(
+        cmd,
+        Cmd::Status { .. } | Cmd::Doctor | Cmd::Init { .. } | Cmd::Test { .. }
+    )
+}
+
 fn run(cli: Cli) -> Result<i32, String> {
-    match cli.cmd {
+    if cli.plain_version {
+        println!("tring {}", env!("CARGO_PKG_VERSION"));
+        return Ok(0);
+    }
+    if cli.verbose_version {
+        return update::cmd_version();
+    }
+    let Some(cmd) = cli.cmd else {
+        let mut command = Cli::command();
+        let _ = command.print_help();
+        println!();
+        return Ok(2);
+    };
+    match cmd {
         Cmd::Event {
             state,
             agent,
@@ -302,6 +353,18 @@ fn run(cli: Cli) -> Result<i32, String> {
         Cmd::Doctor => cmd_doctor(),
         Cmd::Overlay { quiet } => overlay::run(quiet),
         Cmd::Tray => tray::run(),
+        Cmd::Version => update::cmd_version(),
+        Cmd::Update {
+            channel,
+            version,
+            check,
+            json,
+        } => update::cmd_update(update::UpdateArgs {
+            channel,
+            exact: version,
+            check,
+            json,
+        }),
         Cmd::Sounds => {
             let notes = init::write_assets(false)?;
             if notes.is_empty() {
@@ -428,6 +491,12 @@ fn cmd_doctor() -> Result<i32, String> {
         Err(e) => println!("config ERROR: {e}"),
     }
     println!("state dir: {}", paths::state_dir().display());
+    let install = install::detect();
+    println!(
+        "install:   {} ({})",
+        install.method.label(),
+        install.display
+    );
     println!("sounds:    {}", paths::sounds_dir().display());
     for (name, _) in init::SOUNDS {
         let p = paths::sounds_dir().join(name);
@@ -444,11 +513,12 @@ fn cmd_doctor() -> Result<i32, String> {
     #[cfg(all(unix, not(target_os = "macos")))]
     println!("platform:  linux/unix (sound via pw-play/paplay/aplay, notify via notify-send)");
     println!(
-        "features:  http={} serial={} overlay={} tray={}",
+        "features:  http={} serial={} overlay={} tray={} update={}",
         cfg!(feature = "http"),
         cfg!(feature = "serial"),
         cfg!(feature = "overlay"),
-        cfg!(feature = "tray")
+        cfg!(feature = "tray"),
+        cfg!(feature = "update")
     );
     match &cfg {
         Ok(c) => println!(

@@ -47,7 +47,7 @@ function resolveBinary(name: string): string | null {
 if (!pkg) {
   console.error(
     `tring: unsupported platform ${key}.\n` +
-      `Build from source instead: cargo build --release --features http,serial,overlay`
+      `Build from source instead: cargo build --release --features http,serial,overlay,tray,update`
   );
   process.exit(1);
 }
@@ -64,7 +64,12 @@ if (!binary) {
   process.exit(1);
 }
 
-const result = spawnSync(binary, process.argv.slice(2), { stdio: "inherit" });
+// Let the binary report the right manual upgrade command (`tring -v` / `tring update`).
+const userAgent = process.env.npm_config_user_agent ?? "";
+const manager = ["bun", "pnpm", "yarn", "npm"].find((m) => userAgent.startsWith(`${m}/`));
+const childEnv = manager ? { ...process.env, TRING_INSTALL_METHOD: manager } : process.env;
+
+const result = spawnSync(binary, process.argv.slice(2), { stdio: "inherit", env: childEnv });
 if (result.error) {
   console.error(`tring: failed to launch ${binary}: ${result.error.message}`);
   process.exit(1);

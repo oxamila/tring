@@ -17,6 +17,9 @@ exclude = ["/npm", "/firmware", "/docs", "/scripts", "/.github", "/tests"]
 [features]
 default = []
 http = ["dep:ureq"]
+# Check GitHub Releases for a newer version and print the manual upgrade command.
+# This never downloads or replaces the binary.
+update = ["dep:ureq"]
 serial = ["dep:serialport"]
 # Native always-on-top dot overlay: Windows (Win32), macOS (AppKit) and Linux/BSD X11
 # (including XWayland). Extra crates are target-specific and optional.

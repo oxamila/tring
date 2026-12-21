@@ -926,6 +926,243 @@ fn pi_apply_installs_extension() {
     }
 }
 
+fn mock_http(status: u16, body: &str) -> (String, std::thread::JoinHandle<()>) {
+    use std::io::Read;
+    use std::net::TcpListener;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let body = body.to_string();
+    let handle = std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            let reason = match status {
+                200 => "OK",
+                403 => "Forbidden",
+                404 => "Not Found",
+                _ => "Error",
+            };
+            let response = format!(
+                "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(response.as_bytes());
+            let _ = stream.flush();
+        }
+    });
+    (format!("http://{addr}/releases"), handle)
+}
+
+const MOCK_RELEASES: &str = r#"[
+  {"tag_name":"v0.3.0","html_url":"https://example.invalid/releases/v0.3.0","prerelease":false,"draft":false},
+  {"tag_name":"v0.4.0-beta.1","html_url":"https://example.invalid/releases/v0.4.0-beta.1","prerelease":true,"draft":false},
+  {"tag_name":"v0.5.0-alpha.1","html_url":"https://example.invalid/releases/v0.5.0-alpha.1","prerelease":true,"draft":false},
+  {"tag_name":"v9.9.9","html_url":"https://example.invalid/releases/v9.9.9","prerelease":false,"draft":true}
+]"#;
+
+#[test]
+fn version_flags_keep_one_line_and_detailed_version() {
+    let d = sandbox("version");
+    let short = format!("tring {}\n", env!("CARGO_PKG_VERSION"));
+    for flag in ["--version", "-V"] {
+        let out = tring(&d).arg(flag).output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(stdout_of(&out), short, "{flag}");
+    }
+
+    let out = if cfg!(feature = "update") {
+        let (url, server) = mock_http(200, MOCK_RELEASES);
+        let out = tring(&d)
+            .env("TRING_UPDATE_API", url)
+            .env("TRING_INSTALL_METHOD", "cargo")
+            .arg("-v")
+            .output()
+            .unwrap();
+        server.join().unwrap();
+        out
+    } else {
+        tring(&d)
+            .env("TRING_INSTALL_METHOD", "cargo")
+            .arg("-v")
+            .output()
+            .unwrap()
+    };
+    assert!(out.status.success());
+    let text = stdout_of(&out);
+    assert!(text.starts_with(&format!("tring {} (", env!("CARGO_PKG_VERSION"))));
+    assert!(text.contains("install: cargo"), "{text}");
+    if cfg!(feature = "update") {
+        assert!(text.contains("update:  0.3.0 available (stable)"), "{text}");
+    } else {
+        assert!(text.contains("unavailable in this build"), "{text}");
+    }
+
+    let out = if cfg!(feature = "update") {
+        let (url, server) = mock_http(200, MOCK_RELEASES);
+        let out = tring(&d)
+            .env("TRING_UPDATE_API", url)
+            .env("TRING_INSTALL_METHOD", "npm")
+            .args(["version"])
+            .output()
+            .unwrap();
+        server.join().unwrap();
+        out
+    } else {
+        tring(&d)
+            .env("TRING_INSTALL_METHOD", "npm")
+            .args(["version"])
+            .output()
+            .unwrap()
+    };
+    assert!(out.status.success());
+    let text = stdout_of(&out);
+    assert!(text.contains("install: npm"), "{text}");
+}
+
+#[test]
+fn update_without_feature_is_explicit() {
+    if cfg!(feature = "update") {
+        return;
+    }
+    let d = sandbox("update-off");
+    let out = tring(&d)
+        .env("TRING_INSTALL_METHOD", "cargo")
+        .args(["update", "--check"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let text = stdout_of(&out);
+    assert!(text.contains("unavailable in this build"), "{text}");
+    assert!(text.contains("--features update"), "{text}");
+}
+
+#[cfg(feature = "update")]
+#[test]
+fn update_selects_channels_and_prints_manual_command() {
+    let d = sandbox("update-on");
+
+    let (url, server) = mock_http(200, MOCK_RELEASES);
+    let out = tring(&d)
+        .env("TRING_UPDATE_API", url)
+        .env("TRING_INSTALL_METHOD", "cargo")
+        .args(["update", "--json"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let text = stdout_of(&out);
+    assert!(text.contains("\"target\": \"0.3.0\""), "{text}");
+    assert!(text.contains("\"channel\": \"stable\""), "{text}");
+    assert!(text.contains("cargo install --git"), "{text}");
+    assert!(!text.contains("9.9.9"), "draft release leaked: {text}");
+    server.join().unwrap();
+
+    let (url, server) = mock_http(200, MOCK_RELEASES);
+    let out = tring(&d)
+        .env("TRING_UPDATE_API", url)
+        .args(["update", "beta", "--json"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(stdout_of(&out).contains("\"target\": \"0.4.0-beta.1\""));
+    server.join().unwrap();
+
+    let (url, server) = mock_http(200, MOCK_RELEASES);
+    let out = tring(&d)
+        .env("TRING_UPDATE_API", url)
+        .args(["update", "alpha", "--json"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(stdout_of(&out).contains("\"target\": \"0.5.0-alpha.1\""));
+    server.join().unwrap();
+
+    let (url, server) = mock_http(200, MOCK_RELEASES);
+    let out = tring(&d)
+        .env("TRING_UPDATE_API", url)
+        .args(["update", "--version", "0.4.0-beta.1", "--check"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let text = stdout_of(&out);
+    assert!(text.contains("target:  0.4.0-beta.1"), "{text}");
+    assert!(!text.contains("run:"), "{text}");
+    server.join().unwrap();
+
+    let (url, server) = mock_http(200, MOCK_RELEASES);
+    let out = tring(&d)
+        .env("TRING_UPDATE_API", url)
+        .env("TRING_INSTALL_METHOD", "npm")
+        .args(["update"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(stdout_of(&out).contains("npm i -g @oxamila/tring@0.3.0"));
+    server.join().unwrap();
+}
+
+#[cfg(feature = "update")]
+#[test]
+fn cached_update_notice_shows_only_on_interactive_commands() {
+    let d = sandbox("update-notice");
+    let (url, server) = mock_http(200, MOCK_RELEASES);
+    let out = tring(&d)
+        .env("TRING_UPDATE_API", url)
+        .args(["update", "--check", "--json"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    server.join().unwrap();
+    assert!(d.join("state").join("update.json").exists());
+
+    let status = tring(&d).args(["status"]).output().unwrap();
+    assert!(status.status.success());
+    let err = String::from_utf8_lossy(&status.stderr);
+    assert!(
+        err.contains("update 0.3.0 available (stable)"),
+        "missing notice: {err}"
+    );
+
+    let doctor = tring(&d).args(["doctor"]).output().unwrap();
+    assert!(String::from_utf8_lossy(&doctor.stderr).contains("update 0.3.0 available"));
+
+    // Hooks and wrapper-style commands stay silent even with a cached update.
+    let event = tring(&d)
+        .args(["event", "working", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&event.stderr).contains("update"));
+}
+
+#[cfg(feature = "update")]
+#[test]
+fn update_network_errors_are_reported_without_panicking() {
+    let d = sandbox("update-errors");
+    let (url, server) = mock_http(403, r#"{"message":"API rate limit exceeded"}"#);
+    let out = tring(&d)
+        .env("TRING_UPDATE_API", url)
+        .args(["update"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("update check failed"), "{err}");
+    assert!(err.contains("rate limit"), "{err}");
+    server.join().unwrap();
+
+    let (url, server) = mock_http(403, r#"{"message":"API rate limit exceeded"}"#);
+    let out = tring(&d)
+        .env("TRING_UPDATE_API", url)
+        .arg("-v")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let text = stdout_of(&out);
+    assert!(text.contains("install:"), "{text}");
+    assert!(text.contains("check failed"), "{text}");
+    assert!(!text.contains("panicked"), "{text}");
+    server.join().unwrap();
+}
+
 fn which_bun() -> Result<PathBuf, ()> {
     let name = if cfg!(windows) { "bun.exe" } else { "bun" };
     std::env::var_os("PATH")

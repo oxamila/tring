@@ -52,8 +52,8 @@ merges.
 3. Build and test:
 
    ```bash
-   cargo build --release --features http,serial,overlay,tray
-   cargo test --release --features http,serial,overlay,tray
+   cargo build --release --features http,serial,overlay,tray,update
+   cargo test --release --features http,serial,overlay,tray,update
    npm ci
    npm run typecheck
    npm run build
@@ -63,8 +63,10 @@ The npm source files are TypeScript; `npm run build` compiles them into git-igno
 `npm/bin/tring.js` and `scripts/stage-npm.js` for Node 18+ and Bun. Never commit those compiled
 outputs.
 
-The `http`, `serial`, `overlay`, and `tray` features are optional. The default build must stay
-small and dependency-light (`cargo test --release` covers it). The `overlay` backend is native on
+The `http`, `serial`, `overlay`, `tray`, and `update` features are optional. The default build
+must stay small and dependency-light (`cargo test --release` covers it). `update` reuses `ureq`
+from `http` and only checks GitHub Releases to print a manual upgrade command; it never downloads
+or replaces the binary. The `overlay` backend is native on
 Windows (Win32), macOS (AppKit) and Linux/BSD X11 (including XWayland); the `tray` backend is native
 on Windows/macOS (`tray-icon`/`muda`) and Linux/BSD (`ksni` StatusNotifierItem). Other platforms
 compile them as unavailable stubs and still share the model tests.
@@ -141,8 +143,8 @@ Run the same checks CI runs and make them pass locally:
 
 ```bash
 cargo fmt --all -- --check
-cargo clippy --all-targets --features http,serial,overlay,tray -- -D warnings
-cargo test --release --features http,serial,overlay,tray
+cargo clippy --all-targets --features http,serial,overlay,tray,update -- -D warnings
+cargo test --release --features http,serial,overlay,tray,update
 cargo test --release
 npm ci
 npm run typecheck

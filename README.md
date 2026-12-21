@@ -63,16 +63,17 @@ Rust 1.75 or newer. On Linux, building `serial`/`tray` needs `pkg-config`, `libu
 dependency):
 
 ```bash
-cargo install --git https://github.com/oxamila/tring --features http,serial,overlay,tray
+cargo install --git https://github.com/oxamila/tring --features http,serial,overlay,tray,update
 # or, in a clone:
-cargo build --release --features http,serial,overlay,tray
+cargo build --release --features http,serial,overlay,tray,update
 ```
 
 `http` adds `webhook:` and `ntfy:` outputs; `serial` adds the USB-serial output; `overlay` adds the
 always-on-top dot overlay (native Windows, macOS AppKit and Linux/BSD X11 including XWayland); `tray`
-adds `tring tray`, a native tray/menu-bar quick-settings menu. All are optional so a minimal build
-stays small (`--no-default-features` is the default build). Native Wayland-only sessions without an
-X11 `DISPLAY` do not show dots yet; under XWayland the X11 backend works.
+adds `tring tray`, a native tray/menu-bar quick-settings menu; `update` lets `tring -v` and
+`tring update` check GitHub Releases and print the right manual upgrade command. All are optional
+so a minimal build stays small (`--no-default-features` is the default build). Native Wayland-only
+sessions without an X11 `DISPLAY` do not show dots yet; under XWayland the X11 backend works.
 
 ### Package managers (npm, Bun, pnpm)
 
@@ -235,6 +236,44 @@ they exist.
 | `tring init [target] [--apply]` | Print or install integration snippets and configuration. |
 | `tring doctor` | Environment and config check. |
 | `tring sounds` | Re-extract bundled chimes. |
+| `tring -v`, `tring version` | Show version, target, install method and update status. `-V`/`--version` stay a one-line version. |
+| `tring update [stable\|beta\|alpha] [--version X] [--check] [--json]` | Print the manual upgrade command for a newer release. Never downloads or replaces the binary. |
+
+## Updates
+
+`tring` has **no auto-updater**. It only checks and tells you the exact command to run yourself.
+
+```text
+$ tring -v
+tring 0.2.2 (x86_64-pc-windows-msvc)
+install: cargo (~/.cargo/bin/tring.exe)
+update:  0.3.0 available (stable)
+         run `tring update` for the upgrade command
+
+$ tring update
+current: 0.2.2 (x86_64-pc-windows-msvc)
+channel: stable
+latest:  0.3.0
+status:  update available
+install: cargo (~/.cargo/bin/tring.exe)
+run:     cargo install --git https://github.com/oxamila/tring --tag v0.3.0 --locked --force --features http,serial,overlay,tray,update
+```
+
+- Channels: `stable` (final releases only), `beta` (stable plus `-beta.N`/`-rc.N`), `alpha` (stable
+  plus any prerelease). Use `tring update beta` / `alpha`, or pin an exact release with
+  `tring update --version 0.3.0-beta.2`.
+- Install detection uses the running binary's path plus `TRING_INSTALL_METHOD` (set by the npm
+  launcher). npm, Bun, pnpm, Yarn, Cargo, Homebrew, Scoop, winget, Chocolatey and Nix get their
+  package-manager command. System and release-archive installs get the release URL and a reminder
+  to verify against `SHA256SUMS.txt` and replace the binary manually.
+- Cached notices: with `[update] check = "off"` (the default), normal commands never touch the
+  network; a notice is shown only when an earlier `tring -v`, `tring version` or `tring update`
+  already found one. `check = "daily"` or `"weekly"` lets `status`, `doctor`, `init` and `test`
+  refresh that cache at most once per period. Hooks, `event`, `run`, `watch`, `overlay`, `tray` and
+  `clear` never check or print update notices.
+- The `update` Cargo feature is required for checking (release builds include it). `tring -v` and
+  `tring update` always check live, even when `check = "off"`. `TRING_UPDATE_API` overrides the
+  GitHub Releases API URL for testing or a mirror.
 
 ## Configuration
 
@@ -254,6 +293,10 @@ dot_px = 12           # logical dot diameter at 96 DPI
 gap_px = 6            # space between dots
 margin_px = 16        # distance from the bottom/right of the primary work area
 done_hold_ms = 8000   # how long a finished session keeps its green dot
+
+[update]
+check = "off"         # off | daily | weekly (refresh the cached update check)
+channel = "stable"    # stable | beta | alpha
 
 [[rule]]
 on = "done"                     # working | waiting | done | error | *
@@ -389,8 +432,10 @@ a Pi Pico or a plain Arduino.
 
 ## Security and privacy
 
-- **No telemetry, no analytics, no auto-updater, no hidden network calls.** The only outbound
-  request is an output you configured yourself (`webhook:`, `ntfy:`).
+- **No telemetry, no analytics, no auto-updater, no hidden network calls.** Outbound requests
+  happen only for outputs you configured yourself (`webhook:`, `ntfy:`), when you explicitly run
+  `tring -v`, `tring version` or `tring update`, or when you opt into
+  `[update] check = "daily" | "weekly"`. `tring` never downloads or replaces its own binary.
 - **`exec:` runs your own shell commands from your own config.** Event fields — including
   `{message}`, which an agent can influence — are substituted into the command string, so do not
   interpolate `{message}` into a shell command unless you control it.
