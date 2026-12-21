@@ -32,7 +32,7 @@ body:
     id: tring-version
     attributes:
       label: tring version
-      description: Output of `tring --version` (or the release tag / commit).
+      description: Output of `tring -v` (or `tring --version` / the release tag). Redact local paths.
     validations:
       required: true
   - type: input

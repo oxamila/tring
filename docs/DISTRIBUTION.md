@@ -6,7 +6,7 @@ Two channels, one binary: GitHub Releases (automatic) and npm/Bun wrappers (stag
 
 Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`, which:
 
-1. Builds `tring` with `--features http,serial,overlay,tray` for
+1. Builds `tring` with `--features http,serial,overlay,tray,update` for
    `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `aarch64-apple-darwin`,
    `x86_64-apple-darwin` and `x86_64-pc-windows-msvc` (the overlay and tray use native backends on
    each released platform: Win32/AppKit/X11 and `tray-icon`/`ksni`).
@@ -16,7 +16,10 @@ Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`, which:
 4. In the release job (the only job with `contents: write`), merges the checksums into
    `SHA256SUMS.txt`, verifies every archive with `sha256sum --check`, then creates the GitHub
    Release with notes taken from the matching `CHANGELOG.md` section (falling back to
-   generated notes if the section is missing) and attaches all files.
+   generated notes if the section is missing) and attaches all files. Prerelease tags
+   (`vX.Y.Z-beta.N`, `vX.Y.Z-alpha.N`, `vX.Y.Z-rc.N`) are marked `--prerelease`, so
+   `/releases/latest` and `tring update` stable stay on final releases while the `beta` and
+   `alpha` channels can see them.
 
 Dry run without publishing: **Actions → Release → Run workflow** on `main` builds every target and
 uploads the archives as workflow artifacts only.
@@ -70,7 +73,7 @@ npm run build
 npm run typecheck
 
 # For each target you have built (host build needs no --target):
-cargo build --release --locked --features http,serial,overlay,tray --target x86_64-unknown-linux-gnu
+cargo build --release --locked --features http,serial,overlay,tray,update --target x86_64-unknown-linux-gnu
 node scripts/stage-npm.js --target x86_64-unknown-linux-gnu     # -> npm/platforms/linux-x64/
 # Host build: node scripts/stage-npm.js
 
@@ -78,6 +81,11 @@ node scripts/stage-npm.js --target x86_64-unknown-linux-gnu     # -> npm/platfor
 npm publish npm/platforms/<platform> --access public             # @oxamila/tring-<platform>
 (cd npm && npm publish --access public)                          # @oxamila/tring
 ```
+
+For prerelease versions, publish with the matching dist-tag so `latest` keeps pointing at the
+current stable release: `--tag beta` for `X.Y.Z-beta.N`/`-rc.N` and `--tag alpha` for
+`X.Y.Z-alpha.N` (platform packages and the wrapper). Stable publishes without `--tag` (or with
+`--tag latest`).
 
 `scripts/stage-npm.js` stamps the version from `npm/package.json`, sets `os`/`cpu` so npm filters
 by platform, and marks the binary executable on Unix. `npm/platforms/` is git-ignored. Publishing
@@ -91,7 +99,7 @@ Platform keys: `win32-x64`, `win32-arm64`, `darwin-x64`, `darwin-arm64`, `linux-
 
 ## 3. Local installs
 
-- **cargo**: `cargo install --git https://github.com/oxamila/tring --features http,serial,overlay,tray`
+- **cargo**: `cargo install --git https://github.com/oxamila/tring --features http,serial,overlay,tray,update`
 - **From a release archive**: download the archive for your target from the Releases page, unpack
   `tring` (or `tring.exe`), verify it against `SHA256SUMS.txt`, and put it on your `PATH`.
 

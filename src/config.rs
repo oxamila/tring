@@ -1,6 +1,7 @@
 use serde::Deserialize;
 
 use crate::paths;
+use crate::update::{Channel, CheckPolicy};
 
 pub const DEFAULT_STALE_SECS: u64 = 900;
 pub const DEFAULT_DEBOUNCE_MS: u64 = 1500;
@@ -16,7 +17,38 @@ pub struct Config {
     #[serde(default)]
     pub overlay: OverlayConfig,
     #[serde(default)]
+    pub update: UpdateConfig,
+    #[serde(default)]
     pub rule: Vec<Rule>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct UpdateConfig {
+    /// `off` (default), `daily` or `weekly`: whether normal commands refresh the cached check.
+    pub check: String,
+    /// `stable` (default), `beta` or `alpha`.
+    pub channel: String,
+}
+
+impl Default for UpdateConfig {
+    fn default() -> Self {
+        UpdateConfig {
+            check: "off".into(),
+            channel: "stable".into(),
+        }
+    }
+}
+
+impl UpdateConfig {
+    #[allow(dead_code)]
+    pub fn check_policy(&self) -> CheckPolicy {
+        CheckPolicy::parse(&self.check)
+    }
+
+    pub fn channel(&self) -> Channel {
+        Channel::parse(&self.channel).unwrap_or(Channel::Stable)
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -122,7 +154,7 @@ impl Config {
         }
     }
 
-    fn builtin_default() -> Config {
+    pub(crate) fn builtin_default() -> Config {
         let snd = |name: &str| {
             paths::sounds_dir()
                 .join(name)
@@ -132,6 +164,7 @@ impl Config {
         Config {
             general: General::default(),
             overlay: OverlayConfig::default(),
+            update: UpdateConfig::default(),
             rule: vec![
                 Rule {
                     on: "done".into(),
@@ -190,6 +223,14 @@ gap_px = 6
 margin_px = 16
 done_hold_ms = 8000
 
+[update]
+# Check GitHub Releases for a newer version. "off" makes no network request unless you
+# run `tring -v` or `tring update`. "daily"/"weekly" refresh the cache from normal
+# interactive commands (status, doctor, init, test); hooks never check.
+check = "off"
+# stable = final releases only, beta = -beta.N/-rc.N, alpha = any prerelease.
+channel = "stable"
+
 [[rule]]
 on = "done"
 do = [
@@ -225,4 +266,26 @@ do = [
         snd("error.wav"),
         snd("waiting.wav")
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn update_config_is_lenient() {
+        let cfg: Config = toml::from_str("").unwrap();
+        assert_eq!(cfg.update.check_policy(), CheckPolicy::Off);
+        assert_eq!(cfg.update.channel(), Channel::Stable);
+
+        let cfg: Config =
+            toml::from_str("[update]\ncheck = \"weekly\"\nchannel = \"beta\"\n").unwrap();
+        assert_eq!(cfg.update.check_policy(), CheckPolicy::Weekly);
+        assert_eq!(cfg.update.channel(), Channel::Beta);
+
+        let cfg: Config =
+            toml::from_str("[update]\ncheck = \"always\"\nchannel = \"nightly\"\n").unwrap();
+        assert_eq!(cfg.update.check_policy(), CheckPolicy::Off);
+        assert_eq!(cfg.update.channel(), Channel::Stable);
+    }
 }

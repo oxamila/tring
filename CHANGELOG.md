@@ -9,6 +9,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Update reporting with no auto-updater: `tring -v` / `tring version` print the version, target,
+  install method and live update status; `tring update [stable|beta|alpha] [--version X] [--check]
+  [--json]` prints the exact manual upgrade command for the detected install (npm, Bun, pnpm, Yarn,
+  Cargo, Homebrew, Scoop, winget, Chocolatey, Nix, or a release URL for archive/system installs).
+  Never downloads or replaces the binary. Gated behind the optional `update` feature and included in
+  release builds. Optional `[update] check = "off" | "daily" | "weekly"` refreshes a cached result
+  from `status`/`doctor`/`init`/`test` only; hooks, `event`, `run`, `watch`, `overlay`, `tray` and
+  `clear` never check or show notices. `TRING_INSTALL_METHOD` from the npm launcher improves install
+  detection. `tring -V`/`--version` remain the one-line version.
 - Pi coding-agent integration: `tring init pi --apply` installs a global Pi extension at
   `$PI_CODING_AGENT_DIR/extensions/tring/index.ts` (default `~/.pi/agent/extensions/tring/index.ts`)
   that maps Pi's lifecycle events to status dots (`agent_start` → `working`,
