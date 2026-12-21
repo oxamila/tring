@@ -525,5 +525,35 @@ pub mod model {
             assert_eq!(dpi_scale(1), 0.5);
             assert_eq!(dpi_scale(100_000), 4.0);
         }
+
+        #[test]
+        fn metrics_and_row_size_stay_within_safe_bounds() {
+            let tiny = OverlayConfig {
+                enabled: true,
+                dot_px: 1,
+                gap_px: 999,
+                margin_px: 9_999,
+                done_hold_ms: 1,
+            };
+            let m = metrics(&tiny, 96);
+            assert_eq!(m.dot_px, 4);
+            assert_eq!(m.gap_px, 64);
+            assert_eq!(m.margin_px, 256);
+            assert_eq!(row_size(0, &m), (0, 0));
+            assert_eq!(row_size(3, &m), (4 * 3 + 64 * 2, 4));
+
+            let (width, height) = row_size(usize::MAX, &m);
+            assert_eq!(width, i32::MAX);
+            assert_eq!(height, 4);
+            let tiny_work = WorkArea {
+                left: 0,
+                top: 0,
+                right: 100,
+                bottom: 100,
+            };
+            let rect = window_rect(tiny_work, 4, &tiny, 96).unwrap();
+            assert_eq!(rect.x, 0);
+            assert_eq!(rect.y, 0);
+        }
     }
 }

@@ -288,4 +288,100 @@ mod tests {
         assert_eq!(cfg.update.check_policy(), CheckPolicy::Off);
         assert_eq!(cfg.update.channel(), Channel::Stable);
     }
+
+    #[test]
+    fn empty_config_uses_expected_defaults() {
+        let cfg: Config = toml::from_str("").unwrap();
+        assert!(cfg.rule.is_empty());
+        assert_eq!(cfg.general.stale_after_secs, DEFAULT_STALE_SECS);
+        assert_eq!(cfg.general.debounce_ms, DEFAULT_DEBOUNCE_MS);
+        assert!(cfg.overlay.enabled);
+        assert_eq!(cfg.overlay.dot_px, DEFAULT_OVERLAY_DOT_PX);
+        assert_eq!(cfg.overlay.gap_px, DEFAULT_OVERLAY_GAP_PX);
+        assert_eq!(cfg.overlay.margin_px, DEFAULT_OVERLAY_MARGIN_PX);
+        assert_eq!(cfg.overlay.done_hold_ms, DEFAULT_OVERLAY_DONE_HOLD_MS);
+        assert_eq!(cfg.update.check, "off");
+        assert_eq!(cfg.update.channel, "stable");
+    }
+
+    #[test]
+    fn overlay_sanitization_clamps_out_of_range_values() {
+        let cfg = OverlayConfig {
+            enabled: true,
+            dot_px: 1,
+            gap_px: 500,
+            margin_px: 10_000,
+            done_hold_ms: u64::MAX,
+        }
+        .sanitized();
+        assert_eq!(cfg.dot_px, 4);
+        assert_eq!(cfg.gap_px, 64);
+        assert_eq!(cfg.margin_px, 256);
+        assert_eq!(cfg.done_hold_ms, 3_600_000);
+
+        let big = OverlayConfig {
+            enabled: false,
+            dot_px: 100,
+            gap_px: 0,
+            margin_px: 0,
+            done_hold_ms: 0,
+        }
+        .sanitized();
+        assert_eq!(big.dot_px, 64);
+        assert_eq!(big.gap_px, 0);
+        assert_eq!(big.margin_px, 0);
+        assert_eq!(big.done_hold_ms, 0);
+    }
+
+    #[test]
+    fn actions_for_combines_wildcard_and_matching_rules_in_order() {
+        let cfg: Config = toml::from_str(
+            r#"
+[[rule]]
+on = "done"
+do = ["notify:done"]
+
+[[rule]]
+on = "*"
+do = ["file:a", "file:b"]
+
+[[rule]]
+on = "done"
+do = ["sound:done.wav"]
+"#,
+        )
+        .unwrap();
+        assert_eq!(
+            cfg.actions_for("done"),
+            vec![
+                "notify:done".to_string(),
+                "file:a".to_string(),
+                "file:b".to_string(),
+                "sound:done.wav".to_string()
+            ]
+        );
+        assert_eq!(
+            cfg.actions_for("working"),
+            vec!["file:a".to_string(), "file:b".to_string()]
+        );
+    }
+
+    #[test]
+    fn default_config_text_is_valid_and_matches_defaults() {
+        let cfg: Config = toml::from_str(&default_config_toml()).unwrap();
+        assert_eq!(cfg.general.stale_after_secs, DEFAULT_STALE_SECS);
+        assert_eq!(cfg.general.debounce_ms, DEFAULT_DEBOUNCE_MS);
+        assert_eq!(cfg.overlay.dot_px, DEFAULT_OVERLAY_DOT_PX);
+        assert_eq!(cfg.overlay.gap_px, DEFAULT_OVERLAY_GAP_PX);
+        assert_eq!(cfg.overlay.margin_px, DEFAULT_OVERLAY_MARGIN_PX);
+        assert_eq!(cfg.overlay.done_hold_ms, DEFAULT_OVERLAY_DONE_HOLD_MS);
+        assert_eq!(cfg.update.check, "off");
+        assert_eq!(cfg.update.channel, "stable");
+        let states: Vec<&str> = cfg.rule.iter().map(|r| r.on.as_str()).collect();
+        assert_eq!(states, vec!["done", "error", "waiting"]);
+        for rule in &cfg.rule {
+            assert_eq!(rule.actions.len(), 1, "{rule:?}");
+            assert!(rule.actions[0].starts_with("sound:"), "{rule:?}");
+        }
+    }
 }

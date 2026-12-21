@@ -9,6 +9,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Tray start-at-login: the tray menu has a **Start at login** checkbox and
+  `tring tray --install-startup` / `tring tray --uninstall-startup` register or remove the login
+  entry (Windows `HKCU` Run key, macOS LaunchAgent in `~/Library/LaunchAgents`, Linux/BSD XDG
+  autostart `.desktop` entry). This keeps the icon visible after a reboot instead of requiring a
+  manual `tring tray` launch. `tring doctor` reports `start_at_login=yes|no|unavailable`; hooks and
+  normal commands never create startup entries.
 - Update reporting with no auto-updater: `tring -v` / `tring version` print the version, target,
   install method and live update status; `tring update [stable|beta|alpha] [--version X] [--check]
   [--json]` prints the exact manual upgrade command for the detected install (npm, Bun, pnpm, Yarn,

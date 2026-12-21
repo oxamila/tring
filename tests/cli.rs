@@ -542,6 +542,7 @@ fn doctor_reports_overlay_config() {
         "{so}"
     );
     assert!(so.contains("tray:      backend="), "{so}");
+    assert!(so.contains("start_at_login="), "{so}");
     #[cfg(not(feature = "tray"))]
     assert!(so.contains("tray:      backend=not built"), "{so}");
     #[cfg(not(feature = "overlay"))]
@@ -954,6 +955,7 @@ fn mock_http(status: u16, body: &str) -> (String, std::thread::JoinHandle<()>) {
 }
 
 const MOCK_RELEASES: &str = r#"[
+  {"tag_name":"v0.1.0","html_url":"https://example.invalid/releases/v0.1.0","prerelease":false,"draft":false},
   {"tag_name":"v0.3.0","html_url":"https://example.invalid/releases/v0.3.0","prerelease":false,"draft":false},
   {"tag_name":"v0.4.0-beta.1","html_url":"https://example.invalid/releases/v0.4.0-beta.1","prerelease":true,"draft":false},
   {"tag_name":"v0.5.0-alpha.1","html_url":"https://example.invalid/releases/v0.5.0-alpha.1","prerelease":true,"draft":false},
@@ -1161,6 +1163,295 @@ fn update_network_errors_are_reported_without_panicking() {
     assert!(text.contains("check failed"), "{text}");
     assert!(!text.contains("panicked"), "{text}");
     server.join().unwrap();
+}
+
+#[test]
+fn help_lists_all_commands_and_flags() {
+    let d = sandbox("help");
+    let out = tring(&d).arg("--help").output().unwrap();
+    assert!(out.status.success());
+    let text = stdout_of(&out);
+    for expected in [
+        "-v",
+        "-V",
+        "--version",
+        "event",
+        "run",
+        "watch",
+        "status",
+        "clear",
+        "test",
+        "init",
+        "doctor",
+        "sounds",
+        "overlay",
+        "tray",
+        "version",
+        "update",
+    ] {
+        assert!(text.contains(expected), "help missing {expected}:\n{text}");
+    }
+    let bare = tring(&d).output().unwrap();
+    assert_eq!(bare.status.code(), Some(2));
+    assert!(stdout_of(&bare).contains("Usage:"));
+}
+
+#[test]
+fn init_snippets_cover_agents_and_report_unknown_targets() {
+    let d = sandbox("snippets");
+    let claude = tring(&d).args(["init", "claude"]).output().unwrap();
+    assert!(claude.status.success());
+    assert!(stdout_of(&claude).contains("Claude Code"));
+    let cursor = tring(&d).args(["init", "cursor"]).output().unwrap();
+    assert!(cursor.status.success());
+    assert!(stdout_of(&cursor).contains("Cursor"));
+    let unknown = tring(&d)
+        .args(["init", "not-a-real-agent"])
+        .output()
+        .unwrap();
+    assert!(unknown.status.success());
+    assert!(stdout_of(&unknown).contains("Unknown target"));
+    let list = tring(&d).args(["init"]).output().unwrap();
+    assert!(list.status.success());
+    assert!(stdout_of(&list).contains("tring init"));
+}
+
+#[test]
+fn sounds_extracts_bundled_assets_idempotently() {
+    let d = sandbox("sounds");
+    let sounds = d.join("config").join("sounds");
+    let first = tring(&d).arg("sounds").output().unwrap();
+    assert!(first.status.success());
+    let text = stdout_of(&first);
+    for name in ["done.wav", "error.wav", "waiting.wav", "working.wav"] {
+        assert!(sounds.join(name).is_file(), "missing {name}: {text}");
+        assert!(fs::metadata(sounds.join(name)).unwrap().len() > 0);
+    }
+    let second = tring(&d).arg("sounds").output().unwrap();
+    assert!(second.status.success());
+    assert!(stdout_of(&second).contains("already present"));
+    assert!(!stdout_of(&second).contains("wrote sound"));
+}
+
+#[test]
+fn test_command_dry_run_uses_configured_outputs_without_writing() {
+    let d = sandbox("test-dry");
+    let status = d.join("status.json");
+    write_config(
+        &d,
+        &format!(
+            "[[rule]]\non = \"done\"\ndo = [\"notify:done {{agent}}\", \"file:{}\"]\n",
+            fwd(&status)
+        ),
+    );
+    let out = tring(&d).args(["test", "--dry-run"]).output().unwrap();
+    assert!(out.status.success());
+    let text = stdout_of(&out);
+    assert!(
+        text.contains("would notify: tring · tring — done tring"),
+        "{text}"
+    );
+    assert!(text.contains("would write status file"), "{text}");
+    assert!(!status.exists(), "dry-run must not write the status file");
+}
+
+#[test]
+fn invalid_channel_and_version_are_rejected_before_any_network_call() {
+    let d = sandbox("update-bad-args");
+    let bad_channel = tring(&d).args(["update", "nightly"]).output().unwrap();
+    assert_eq!(bad_channel.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&bad_channel.stderr).contains("unknown channel"));
+
+    let bad_version = tring(&d)
+        .args(["update", "--version", "not-a-version"])
+        .output()
+        .unwrap();
+    assert_eq!(bad_version.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&bad_version.stderr).contains("invalid version"));
+}
+
+#[cfg(feature = "update")]
+#[test]
+fn update_exact_versions_report_status_without_overwriting_cache() {
+    let d = sandbox("update-exact");
+    let (url, server) = mock_http(200, MOCK_RELEASES);
+    let out = tring(&d)
+        .env("TRING_UPDATE_API", url)
+        .env("TRING_INSTALL_METHOD", "cargo")
+        .args(["update", "--json"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    server.join().unwrap();
+    let cache_path = d.join("state").join("update.json");
+    let cache_before = fs::read_to_string(&cache_path).unwrap();
+    assert!(
+        cache_before.contains("\"latest\": \"0.3.0\""),
+        "{cache_before}"
+    );
+
+    let (url, server) = mock_http(200, MOCK_RELEASES);
+    let out = tring(&d)
+        .env("TRING_UPDATE_API", url)
+        .env("TRING_INSTALL_METHOD", "cargo")
+        .args(["update", "--version", "0.4.0-beta.1", "--json"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let text = stdout_of(&out);
+    assert!(text.contains("\"status\": \"update-available\""), "{text}");
+    assert!(text.contains("cargo install --git"), "{text}");
+    server.join().unwrap();
+    assert_eq!(
+        fs::read_to_string(&cache_path).unwrap(),
+        cache_before,
+        "exact-version queries must not rewrite the channel cache"
+    );
+
+    let (url, server) = mock_http(200, MOCK_RELEASES);
+    let out = tring(&d)
+        .env("TRING_UPDATE_API", url)
+        .env("TRING_INSTALL_METHOD", "cargo")
+        .args(["update", "--version", "0.1.0", "--json"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let text = stdout_of(&out);
+    assert!(text.contains("\"status\": \"older-requested\""), "{text}");
+    assert!(text.contains("cargo install --git"), "{text}");
+    server.join().unwrap();
+
+    let (url, server) = mock_http(200, MOCK_RELEASES);
+    let out = tring(&d)
+        .env("TRING_UPDATE_API", url)
+        .args(["update", "--version", "0.1.0", "--check"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let text = stdout_of(&out);
+    assert!(text.contains("status:  older version requested"), "{text}");
+    assert!(!text.contains("run:"), "{text}");
+    server.join().unwrap();
+
+    let current = env!("CARGO_PKG_VERSION");
+    let body = format!(
+        r#"[{{"tag_name":"v{current}","html_url":"https://example.invalid/releases/v{current}","prerelease":false,"draft":false}}]"#
+    );
+    let (url, server) = mock_http(200, &body);
+    let out = tring(&d)
+        .env("TRING_UPDATE_API", url)
+        .args(["update", "--version", current, "--json"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let text = stdout_of(&out);
+    assert!(text.contains("\"status\": \"already-installed\""), "{text}");
+    assert!(text.contains("\"command\": null"), "{text}");
+    server.join().unwrap();
+}
+
+#[cfg(feature = "update")]
+#[test]
+fn update_uses_configured_channel_by_default() {
+    let d = sandbox("update-config-channel");
+    write_config(&d, "[update]\nchannel = \"beta\"\n");
+    let (url, server) = mock_http(200, MOCK_RELEASES);
+    let out = tring(&d)
+        .env("TRING_UPDATE_API", url)
+        .args(["update", "--json"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let text = stdout_of(&out);
+    assert!(text.contains("\"channel\": \"beta\""), "{text}");
+    assert!(text.contains("\"target\": \"0.4.0-beta.1\""), "{text}");
+    server.join().unwrap();
+}
+
+#[test]
+fn tray_startup_flags_conflict() {
+    let d = sandbox("tray-flags");
+    let out = tring(&d)
+        .args(["tray", "--install-startup", "--uninstall-startup"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("--install-startup") || err.contains("--uninstall-startup"),
+        "{err}"
+    );
+}
+
+#[cfg(not(feature = "tray"))]
+#[test]
+fn tray_startup_requires_the_tray_feature() {
+    let d = sandbox("tray-off");
+    let out = tring(&d)
+        .args(["tray", "--install-startup"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("`tray` cargo feature"));
+}
+
+#[cfg(all(feature = "tray", unix))]
+#[test]
+fn tray_startup_registration_round_trips_on_unix() {
+    let d = sandbox("tray-startup");
+    let home = d.join("home");
+    let xdg = d.join("xdg");
+    fs::create_dir_all(&home).unwrap();
+    let install = tring(&d)
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", &xdg)
+        .args(["tray", "--install-startup"])
+        .output()
+        .unwrap();
+    assert!(install.status.success());
+    assert!(stdout_of(&install).contains("will start at login"));
+    #[cfg(target_os = "macos")]
+    let startup_file = home
+        .join("Library")
+        .join("LaunchAgents")
+        .join("dev.tring.tray.plist");
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let startup_file = xdg.join("autostart").join("tring-tray.desktop");
+    assert!(startup_file.is_file(), "missing {}", startup_file.display());
+    let content = fs::read_to_string(&startup_file).unwrap();
+    assert!(content.contains("tray"), "{content}");
+
+    let doctor = tring(&d)
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", &xdg)
+        .args(["doctor"])
+        .output()
+        .unwrap();
+    assert!(doctor.status.success());
+    assert!(
+        stdout_of(&doctor).contains("tray:      backend=")
+            && stdout_of(&doctor).contains("start_at_login=yes"),
+        "{}",
+        stdout_of(&doctor)
+    );
+
+    let remove = tring(&d)
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", &xdg)
+        .args(["tray", "--uninstall-startup"])
+        .output()
+        .unwrap();
+    assert!(remove.status.success());
+    assert!(stdout_of(&remove).contains("no longer start at login"));
+    assert!(!startup_file.exists());
+    // Removing again succeeds so the command is safe to rerun.
+    let again = tring(&d)
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", &xdg)
+        .args(["tray", "--uninstall-startup"])
+        .output()
+        .unwrap();
+    assert!(again.status.success());
 }
 
 fn which_bun() -> Result<PathBuf, ()> {

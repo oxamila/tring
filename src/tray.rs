@@ -9,6 +9,8 @@
 mod desktop;
 #[cfg(all(feature = "tray", all(unix, not(target_os = "macos"))))]
 mod linux;
+#[cfg(feature = "tray")]
+mod startup;
 
 pub fn backend_label() -> &'static str {
     #[cfg(not(feature = "tray"))]
@@ -58,6 +60,44 @@ pub fn run() -> Result<i32, String> {
     run_platform()
 }
 
+/// Whether `tring tray` is registered to start at login. `None` when the feature is not built.
+pub fn startup_enabled() -> Option<bool> {
+    #[cfg(feature = "tray")]
+    {
+        Some(startup::is_enabled())
+    }
+    #[cfg(not(feature = "tray"))]
+    {
+        None
+    }
+}
+
+/// Register `tring tray` to start at login.
+pub fn enable_startup() -> Result<String, String> {
+    #[cfg(feature = "tray")]
+    {
+        startup::enable()?;
+        Ok("tray will start at login".to_string())
+    }
+    #[cfg(not(feature = "tray"))]
+    {
+        Err("tray needs the `tray` cargo feature (rebuild with --features tray)".into())
+    }
+}
+
+/// Remove the login startup entry for `tring tray`.
+pub fn disable_startup() -> Result<String, String> {
+    #[cfg(feature = "tray")]
+    {
+        startup::disable()?;
+        Ok("tray will no longer start at login".to_string())
+    }
+    #[cfg(not(feature = "tray"))]
+    {
+        Err("tray needs the `tray` cargo feature (rebuild with --features tray)".into())
+    }
+}
+
 #[cfg(feature = "tray")]
 use std::fs;
 #[cfg(feature = "tray")]
@@ -84,6 +124,7 @@ pub struct Settings {
     pub done_hold_ms: u64,
     pub stale_after_secs: u64,
     pub debounce_ms: u64,
+    pub start_at_login: bool,
 }
 
 #[cfg(feature = "tray")]
@@ -97,6 +138,7 @@ impl Default for Settings {
             done_hold_ms: DEFAULT_OVERLAY_DONE_HOLD_MS,
             stale_after_secs: DEFAULT_STALE_SECS,
             debounce_ms: DEFAULT_DEBOUNCE_MS,
+            start_at_login: false,
         }
     }
 }
@@ -113,6 +155,7 @@ impl Settings {
                 done_hold_ms: c.overlay.done_hold_ms,
                 stale_after_secs: c.general.stale_after_secs,
                 debounce_ms: c.general.debounce_ms,
+                start_at_login: startup::is_enabled(),
             },
             Err(_) => Settings::default(),
         }
@@ -245,6 +288,11 @@ pub fn menu_model(s: &Settings) -> Vec<MenuNode> {
         MenuNode::Item {
             id: "open_config".to_string(),
             label: "Open config.toml".to_string(),
+        },
+        MenuNode::Check {
+            id: "start_at_login".to_string(),
+            label: "Start at login".to_string(),
+            checked: s.start_at_login,
         },
         MenuNode::Separator,
         MenuNode::Item {
@@ -388,6 +436,15 @@ pub fn handle_action(id: &str) -> Outcome {
             }
             Outcome::None
         }
+        "start_at_login" => {
+            let enabled = startup::is_enabled();
+            let result = if enabled {
+                startup::disable()
+            } else {
+                startup::enable()
+            };
+            changed(result)
+        }
         "overlay_enabled" => {
             let current = Settings::load().overlay_enabled;
             changed(set_config_value(
@@ -499,12 +556,15 @@ mod tests {
             done_hold_ms: 15_000,
             stale_after_secs: 1_800,
             debounce_ms: 3_000,
+            start_at_login: true,
         };
         let nodes = menu_model(&settings);
         let text = format!("{nodes:?}");
         assert!(text.contains("overlay_enabled"));
         assert!(text.contains("dot_px:16"));
         assert!(text.contains("checked: true"));
+        assert!(text.contains("start_at_login"));
+        assert!(text.contains("Start at login"));
         assert!(text.contains("open_config"));
         assert!(text.contains("quit"));
         assert!(text.contains("Send test event"));
@@ -546,5 +606,40 @@ mod tests {
         let value: toml::Value = toml::from_str(&text).unwrap();
         assert_eq!(value["overlay"]["enabled"].as_bool(), Some(false));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn set_value_at_refuses_invalid_or_non_table_config_without_writing() {
+        let dir = temp_path("invalid");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        let bad = "this is not = [valid";
+        fs::write(&path, bad).unwrap();
+        let err =
+            set_value_at(&path, "overlay", "enabled", toml_edit::Value::from(true)).unwrap_err();
+        assert!(err.contains("not valid TOML"), "{err}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), bad);
+
+        let scalar = "overlay = \"dots\"\n";
+        fs::write(&path, scalar).unwrap();
+        let err =
+            set_value_at(&path, "overlay", "enabled", toml_edit::Value::from(true)).unwrap_err();
+        assert!(err.contains("not a table"), "{err}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), scalar);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_defaults_match_config_defaults() {
+        let settings = Settings::default();
+        assert!(settings.overlay_enabled);
+        assert_eq!(settings.dot_px, DEFAULT_OVERLAY_DOT_PX);
+        assert_eq!(settings.gap_px, DEFAULT_OVERLAY_GAP_PX);
+        assert_eq!(settings.margin_px, DEFAULT_OVERLAY_MARGIN_PX);
+        assert_eq!(settings.done_hold_ms, DEFAULT_OVERLAY_DONE_HOLD_MS);
+        assert_eq!(settings.stale_after_secs, DEFAULT_STALE_SECS);
+        assert_eq!(settings.debounce_ms, DEFAULT_DEBOUNCE_MS);
+        assert!(!settings.start_at_login);
     }
 }

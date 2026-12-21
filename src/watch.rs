@@ -32,7 +32,8 @@ pub const KNOWN: &[(&str, &str)] = &[
 ];
 
 fn agent_for(process: &str) -> Option<&'static str> {
-    let p = process.trim().trim_end_matches(".exe").to_ascii_lowercase();
+    let p = process.trim().to_ascii_lowercase();
+    let p = p.trim_end_matches(".exe");
     KNOWN
         .iter()
         .find(|(name, _)| *name == p)
@@ -148,9 +149,27 @@ mod tests {
         assert_eq!(agent_for("claude.exe"), Some("claude"));
         assert_eq!(agent_for("C:\\x\\codex.EXE"), None); // scan() passes plain names; base-name split happens in process_names
         assert_eq!(agent_for("codex"), Some("codex"));
+        assert_eq!(agent_for("  CODEX.EXE  "), Some("codex"));
         assert_eq!(agent_for("pi.exe"), Some("pi"));
         assert_eq!(agent_for("pi-coding-agent"), Some("pi"));
+        assert_eq!(agent_for("copilot"), Some("copilot"));
+        assert_eq!(agent_for("crush.exe"), Some("crush"));
         assert_eq!(agent_for("notepad.exe"), None);
+        assert_eq!(agent_for(""), None);
+    }
+
+    #[test]
+    fn known_agent_names_are_unique_and_nonempty() {
+        let mut names = std::collections::BTreeSet::new();
+        for (process, agent) in KNOWN {
+            assert!(!process.is_empty());
+            assert!(!agent.is_empty());
+            assert_eq!(process.to_ascii_lowercase(), *process);
+            assert!(names.insert(*process), "duplicate process {process}");
+        }
+        assert!(names.contains("claude"));
+        assert!(names.contains("codex"));
+        assert!(names.contains("pi"));
     }
 
     #[test]
@@ -160,11 +179,35 @@ mod tests {
         let (started, finished) = diff(&before, &after);
         assert_eq!(started.len(), 1);
         assert_eq!(started[0].agent, "claude");
+        assert_eq!(started[0].session, "watch-claude");
         assert_eq!(started[0].state, State::Working);
+        assert_eq!(
+            started[0].message.as_deref(),
+            Some("claude process detected")
+        );
         assert_eq!(finished.len(), 1);
         assert_eq!(finished[0].agent, "aider");
+        assert_eq!(finished[0].session, "watch-aider");
         assert_eq!(finished[0].state, State::Done);
+        assert_eq!(finished[0].message.as_deref(), Some("aider process exited"));
         let (s2, f2) = diff(&before, &before);
         assert!(s2.is_empty() && f2.is_empty());
+    }
+
+    #[test]
+    fn diff_handles_multiple_transitions_deterministically() {
+        let before: BTreeSet<String> = ["claude", "codex", "pi"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let after: BTreeSet<String> = ["claude", "gemini", "pi"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let (started, finished) = diff(&before, &after);
+        let started_agents: Vec<&str> = started.iter().map(|e| e.agent.as_str()).collect();
+        let finished_agents: Vec<&str> = finished.iter().map(|e| e.agent.as_str()).collect();
+        assert_eq!(started_agents, vec!["gemini"]);
+        assert_eq!(finished_agents, vec!["codex"]);
     }
 }

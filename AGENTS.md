@@ -63,6 +63,10 @@ Repo-wide rules:
   commit a `v*` tag whose version differs from those two files.
 - Add or extend tests in `tests/cli.rs` for behavior changes. Tests must use isolated
   `TRING_CONFIG_DIR` / `TRING_STATE_DIR` temp dirs and must not touch the real home directory.
+- Tests are for development only, never a user-facing feature. Keep them in `#[cfg(test)]` modules
+  and `tests/`, out of the published crate (`Cargo.toml` excludes `/tests`) and the npm package
+  (`files: ["bin/"]`). Do not add test-only CLI flags, commands, env vars, fixtures or docs; normal
+  commands must not depend on test scaffolding.
 - Keep `git diff` free of formatting noise (`cargo fmt`).
 
 ## Code conventions
