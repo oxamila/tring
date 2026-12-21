@@ -623,11 +623,16 @@ mod tests {
     fn parses_versions() {
         assert_eq!(v("0.2.2").to_string(), "0.2.2");
         assert_eq!(v("v0.3.0").to_string(), "0.3.0");
+        assert_eq!(v(" 0.3.0 ").to_string(), "0.3.0");
         assert_eq!(v("0.3.0-beta.2").to_string(), "0.3.0-beta.2");
         assert_eq!(v("0.3.0-rc.1+build.7").to_string(), "0.3.0-rc.1");
+        assert_eq!(v("0.3.0+meta"), v("0.3.0"));
         assert!(Version::parse("0.3").is_none());
+        assert!(Version::parse("0.3.0.1").is_none());
+        assert!(Version::parse("0.3.x").is_none());
         assert!(Version::parse("0.3.0-").is_none());
         assert!(Version::parse("0.3.0-beta..1").is_none());
+        assert!(Version::parse("0.3.0-beta_1").is_none());
         assert!(Version::parse("not-a-version").is_none());
     }
 
@@ -637,8 +642,10 @@ mod tests {
             "0.2.2",
             "0.3.0-alpha.1",
             "0.3.0-alpha.2",
+            "0.3.0-alpha.beta",
             "0.3.0-beta.1",
             "0.3.0-beta.2",
+            "0.3.0-beta.11",
             "0.3.0-rc.1",
             "0.3.0",
             "0.3.1",
@@ -649,6 +656,8 @@ mod tests {
         assert!(v("1.0.0-alpha") < v("1.0.0-alpha.1"));
         assert!(v("1.0.0-alpha.1") < v("1.0.0-alpha.beta"));
         assert!(v("1.0.0-beta.11") > v("1.0.0-beta.2"));
+        assert_eq!(v("0.3.0"), v("0.3.0"));
+        assert_eq!(v("0.3.0+abc"), v("0.3.0+xyz"));
     }
 
     #[test]
@@ -657,9 +666,13 @@ mod tests {
         assert!(!Channel::Stable.allows(&v("0.3.0-beta.1")));
         assert!(Channel::Beta.allows(&v("0.3.0-beta.1")));
         assert!(Channel::Beta.allows(&v("0.3.0-rc.1")));
+        assert!(Channel::Beta.allows(&v("0.3.0-BETA.1")));
         assert!(!Channel::Beta.allows(&v("0.3.0-alpha.1")));
         assert!(Channel::Alpha.allows(&v("0.3.0-alpha.1")));
         assert!(Channel::Alpha.allows(&v("0.3.0-beta.1")));
+        assert_eq!(Channel::Stable.as_str(), "stable");
+        assert_eq!(Channel::Beta.as_str(), "beta");
+        assert_eq!(Channel::Alpha.as_str(), "alpha");
     }
 
     #[cfg(feature = "update")]
@@ -679,17 +692,49 @@ mod tests {
         ];
         let stable = select(releases.clone(), Channel::Stable).unwrap();
         assert_eq!(stable.version, v("0.3.0"));
-        let beta = select(releases, Channel::Beta).unwrap();
+        let beta = select(releases.clone(), Channel::Beta).unwrap();
         assert_eq!(beta.version, v("0.4.0-beta.1"));
+        let alpha = select(releases, Channel::Alpha).unwrap();
+        assert_eq!(alpha.version, v("0.4.0-beta.1"));
+
+        let only_pre = vec![Release {
+            version: v("0.4.0-alpha.1"),
+            tag: "v0.4.0-alpha.1".into(),
+            url: String::new(),
+        }];
+        assert!(select(only_pre, Channel::Stable).is_none());
     }
 
     #[test]
     fn parses_channels_and_policies() {
         assert_eq!(Channel::parse("latest"), Some(Channel::Stable));
+        assert_eq!(Channel::parse(" STABLE "), Some(Channel::Stable));
         assert_eq!(Channel::parse("BETA"), Some(Channel::Beta));
+        assert_eq!(Channel::parse("Alpha"), Some(Channel::Alpha));
         assert_eq!(Channel::parse("nope"), None);
         assert_eq!(CheckPolicy::parse("daily"), CheckPolicy::Daily);
-        assert_eq!(CheckPolicy::parse("weekly"), CheckPolicy::Weekly);
+        assert_eq!(CheckPolicy::parse(" Weekly "), CheckPolicy::Weekly);
         assert_eq!(CheckPolicy::parse("sometimes"), CheckPolicy::Off);
+        assert_eq!(CheckPolicy::parse("off"), CheckPolicy::Off);
+    }
+
+    #[test]
+    fn cache_json_round_trips() {
+        let cache = Cache {
+            checked_at: 42,
+            channel: "beta".into(),
+            current: "0.2.2".into(),
+            latest: "0.3.0-beta.1".into(),
+            tag: "v0.3.0-beta.1".into(),
+            url: "https://example.invalid/release".into(),
+            prerelease: true,
+        };
+        let text = serde_json::to_string(&cache).unwrap();
+        let back: Cache = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.checked_at, 42);
+        assert_eq!(back.channel, "beta");
+        assert_eq!(back.latest, "0.3.0-beta.1");
+        assert!(back.prerelease);
+        assert_eq!(back.url, "https://example.invalid/release");
     }
 }

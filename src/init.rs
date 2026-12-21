@@ -969,3 +969,117 @@ pub fn apply_claude() -> Result<String, String> {
         backup_path(&path).display()
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "tring-init-unit-{}-{}-{name}",
+            std::process::id(),
+            crate::event::now_millis()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn snippets_cover_known_targets_and_explain_unknown() {
+        for target in [
+            "claude", "codex", "aider", "gemini", "qwen", "cursor", "opencode", "pi", "droid",
+            "copilot", "crush",
+        ] {
+            let snippet = print_snippet(target).unwrap();
+            assert!(
+                snippet.contains("init") || snippet.contains("run --agent"),
+                "{target}: {snippet}"
+            );
+            assert!(!snippet.contains("Unknown target"), "{target}: {snippet}");
+        }
+        let aliases = print_snippet("CLAUDE-CODE").unwrap();
+        assert!(aliases.contains("Claude Code"));
+        let cobalt = print_snippet("not-a-real-agent").unwrap();
+        assert!(cobalt.contains("Unknown target `not-a-real-agent`"));
+        assert!(cobalt.contains("claude, codex, aider"));
+    }
+
+    #[test]
+    fn ensure_hook_is_idempotent_and_preserves_other_events() {
+        let mut hooks =
+            json!({ "Stop": [ { "hooks": [ { "type": "command", "command": "other" } ] } ] });
+        ensure_hook(&mut hooks, "UserPromptSubmit", "tring event working".into());
+        ensure_hook(&mut hooks, "UserPromptSubmit", "tring event working".into());
+        assert_eq!(hooks["UserPromptSubmit"].as_array().unwrap().len(), 1);
+        assert_eq!(hooks["Stop"].as_array().unwrap().len(), 1);
+        ensure_hook(&mut hooks, "Stop", "tring event done".into());
+        assert_eq!(hooks["Stop"].as_array().unwrap().len(), 2);
+        // Once the event contains a tring hook, another attempt is a no-op.
+        ensure_hook(&mut hooks, "Stop", "tring event done".into());
+        assert_eq!(hooks["Stop"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn nested_hooks_merge_preserves_existing_config_and_writes_backup() {
+        let dir = temp_dir("nested");
+        let path = dir.join("hooks.json");
+        fs::write(&path, r#"{"keep":true,"hooks":{"Stop":[]}}"#).unwrap();
+        let events = vec![
+            ("Stop", "tring event done".to_string()),
+            ("Start", "tring event working".to_string()),
+        ];
+        apply_nested_hooks(&path, &events).unwrap();
+        let root: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(root["keep"], true);
+        assert_eq!(root["hooks"]["Stop"].as_array().unwrap().len(), 1);
+        assert_eq!(root["hooks"]["Start"].as_array().unwrap().len(), 1);
+        assert!(dir.join("hooks.json.bak").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn flat_hooks_add_version_and_type_when_requested() {
+        let dir = temp_dir("flat");
+        let path = dir.join("hooks.json");
+        let events = vec![("beforeSubmitPrompt", "tring event working".to_string())];
+        apply_flat_hooks(&path, true, true, &events).unwrap();
+        let root: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(root["version"], 1);
+        assert_eq!(root["hooks"]["beforeSubmitPrompt"][0]["type"], "command");
+        assert_eq!(
+            root["hooks"]["beforeSubmitPrompt"][0]["command"],
+            "tring event working"
+        );
+        apply_flat_hooks(&path, false, false, &events).unwrap();
+        let root: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(root["version"], 1);
+        assert_eq!(
+            root["hooks"]["beforeSubmitPrompt"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn invalid_json_is_not_overwritten() {
+        let dir = temp_dir("invalid");
+        let path = dir.join("hooks.json");
+        fs::write(&path, "{not json").unwrap();
+        let err = apply_nested_hooks(&path, &[("Stop", "tring".into())]).unwrap_err();
+        assert!(err.contains("not valid JSON"), "{err}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{not json");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shell_quoting_and_backup_path_are_safe() {
+        assert_eq!(shell_single_quote("plain"), "'plain'");
+        assert_eq!(shell_single_quote("it's"), "'it'\\''s'");
+        let p = Path::new("/tmp/config.toml");
+        assert_eq!(backup_path(p), PathBuf::from("/tmp/config.toml.bak"));
+    }
+}

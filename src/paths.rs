@@ -61,3 +61,32 @@ pub fn expand_tilde(s: &str) -> PathBuf {
         PathBuf::from(s)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tilde_expansion_only_applies_to_leading_home_marker() {
+        let home = home();
+        assert_eq!(expand_tilde("~"), home);
+        assert_eq!(
+            expand_tilde("~/sounds/done.wav"),
+            home.join("sounds/done.wav")
+        );
+        assert_eq!(
+            expand_tilde("~\\sounds\\done.wav"),
+            home.join("sounds\\done.wav")
+        );
+        assert_eq!(
+            expand_tilde("/tmp/~/done.wav"),
+            PathBuf::from("/tmp/~/done.wav")
+        );
+        assert_eq!(
+            expand_tilde("relative/path"),
+            PathBuf::from("relative/path")
+        );
+        assert_eq!(expand_tilde("~other/file"), PathBuf::from("~other/file"));
+        assert_eq!(expand_tilde(""), PathBuf::from(""));
+    }
+}

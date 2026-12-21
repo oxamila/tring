@@ -438,6 +438,10 @@ fn serial(_rest: &str, _ctx: &Ctx, _dry: bool) -> Result<String, String> {
 mod tests {
     use super::*;
 
+    fn sample_ctx<'a>(ev: &'a Event, agg: &'a Aggregate) -> Ctx<'a> {
+        Ctx { ev, agg }
+    }
+
     #[test]
     fn terminal_sanitizer_strips_control_characters() {
         let cleaned = sanitize_terminal("a\x1b]0;bad\x07b\nc");
@@ -461,5 +465,181 @@ mod tests {
         let ctx = Ctx { ev: &ev, agg: &agg };
         let out = expand("{message} | {state}", &ctx);
         assert_eq!(out, "{config} {state} {agent} | done");
+    }
+
+    #[test]
+    fn expand_fills_every_placeholder_and_leaves_unknowns_intact() {
+        let mut ev = Event::new("claude".into(), "sess-1".into(), State::Error);
+        ev.message = Some("boom".into());
+        ev.duration_ms = Some(42);
+        let agg = Aggregate {
+            state: "waiting",
+            sessions: vec![],
+        };
+        let ctx = sample_ctx(&ev, &agg);
+        assert_eq!(
+            expand(
+                "{agent}/{state}/{session}/{message}/{duration_ms}/{aggregate}/{unknown}",
+                &ctx
+            ),
+            "claude/error/sess-1/boom/42/waiting/{unknown}"
+        );
+        assert_eq!(
+            expand("{config}", &ctx),
+            crate::paths::config_dir().to_string_lossy()
+        );
+        ev.message = None;
+        ev.duration_ms = None;
+        let ctx = sample_ctx(&ev, &agg);
+        assert_eq!(expand("{message}:{duration_ms}", &ctx), ":");
+    }
+
+    #[test]
+    fn dispatch_rejects_malformed_and_unknown_specs() {
+        let ev = Event::new("a".into(), "s".into(), State::Done);
+        let agg = Aggregate {
+            state: "done",
+            sessions: vec![],
+        };
+        let ctx = sample_ctx(&ev, &agg);
+        assert!(dispatch("not-a-spec", &ctx, true)
+            .unwrap_err()
+            .contains("need kind:value"));
+        assert!(dispatch("unknown:x", &ctx, true)
+            .unwrap_err()
+            .contains("unknown output kind"));
+    }
+
+    #[test]
+    fn dry_run_file_notify_and_exec_do_not_have_side_effects() {
+        let ev = Event::new("a".into(), "s".into(), State::Done);
+        let agg = Aggregate {
+            state: "done",
+            sessions: vec![],
+        };
+        let ctx = sample_ctx(&ev, &agg);
+        let dir = std::env::temp_dir().join(format!(
+            "tring-output-unit-{}-{}",
+            std::process::id(),
+            crate::event::now_millis()
+        ));
+        let file = dir.join("status.json");
+        let spec = format!("file:{}", file.to_string_lossy());
+        let line = dispatch(&spec, &ctx, true).unwrap();
+        assert!(line.contains("would write status file"), "{line}");
+        assert!(!file.exists());
+
+        let line = dispatch("notify:finished {agent}", &ctx, true).unwrap();
+        assert!(
+            line.contains("would notify: tring · a — finished a"),
+            "{line}"
+        );
+        let line = dispatch("exec:echo {state}", &ctx, true).unwrap();
+        assert_eq!(line, "would exec: echo done");
+    }
+
+    #[test]
+    fn file_output_writes_the_aggregate_json_atomically() {
+        let mut ev = Event::new("a".into(), "s".into(), State::Done);
+        ev.message = Some("ok".into());
+        let agg = Aggregate {
+            state: "done",
+            sessions: vec![],
+        };
+        let ctx = sample_ctx(&ev, &agg);
+        let dir = std::env::temp_dir().join(format!(
+            "tring-output-file-{}-{}",
+            std::process::id(),
+            crate::event::now_millis()
+        ));
+        let file = dir.join("nested").join("status.json");
+        let spec = format!("file:{}", file.to_string_lossy());
+        let line = dispatch(&spec, &ctx, false).unwrap();
+        assert!(line.starts_with("file: "), "{line}");
+        let value: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(value["state"], "done");
+        assert_eq!(value["event"]["agent"], "a");
+        assert_eq!(value["event"]["message"], "ok");
+        assert!(value["updated_at"].is_u64());
+        assert!(value["sessions"].is_array());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn osc_progress_covers_all_states_and_rejects_unknown_modes() {
+        let agg = Aggregate {
+            state: "done",
+            sessions: vec![],
+        };
+        for (state, expected) in [
+            (State::Working, "9;4;3"),
+            (State::Waiting, "9;4;4;100"),
+            (State::Error, "9;4;2;100"),
+            (State::Done, "9;4;0"),
+        ] {
+            let ev = Event::new("a".into(), "s".into(), state);
+            let ctx = sample_ctx(&ev, &agg);
+            let line = dispatch("osc:progress", &ctx, true).unwrap();
+            assert!(line.contains(expected), "{state:?}: {line}");
+        }
+        let ev = Event::new("a".into(), "s".into(), State::Done);
+        let ctx = sample_ctx(&ev, &agg);
+        let err = dispatch("osc:bogus", &ctx, true).unwrap_err();
+        assert!(err.contains("unknown osc mode"), "{err}");
+    }
+
+    #[test]
+    fn http_outputs_dry_run_or_explain_the_missing_feature() {
+        let mut ev = Event::new("a".into(), "s".into(), State::Done);
+        ev.message = Some("hello".into());
+        let agg = Aggregate {
+            state: "done",
+            sessions: vec![],
+        };
+        let ctx = sample_ctx(&ev, &agg);
+
+        let webhook = dispatch("webhook:http://example.invalid/hook", &ctx, true);
+        let ntfy = dispatch("ntfy:my-topic", &ctx, true);
+        let ntfy_url = dispatch("ntfy:http://example.invalid/topic", &ctx, true);
+        #[cfg(feature = "http")]
+        {
+            assert!(webhook
+                .unwrap()
+                .contains("would POST JSON to http://example.invalid/hook"));
+            let line = ntfy.unwrap();
+            assert!(line.contains("https://ntfy.sh/my-topic"), "{line}");
+            let line = ntfy_url.unwrap();
+            assert!(line.contains("http://example.invalid/topic"), "{line}");
+        }
+        #[cfg(not(feature = "http"))]
+        {
+            assert!(webhook.unwrap_err().contains("`http` cargo feature"));
+            assert!(ntfy.unwrap_err().contains("`http` cargo feature"));
+            assert!(ntfy_url.unwrap_err().contains("`http` cargo feature"));
+        }
+    }
+
+    #[test]
+    fn serial_dry_run_or_explains_the_missing_feature() {
+        let ev = Event::new("a".into(), "s".into(), State::Done);
+        let agg = Aggregate {
+            state: "done",
+            sessions: vec![],
+        };
+        let ctx = sample_ctx(&ev, &agg);
+        let result = dispatch("serial:COM1:STATE:{state}", &ctx, true);
+        #[cfg(feature = "serial")]
+        {
+            let line = result.unwrap();
+            assert!(line.contains("COM1"), "{line}");
+            assert!(line.contains("STATE:done"), "{line}");
+            let err = dispatch("serial:missing-colon", &ctx, true).unwrap_err();
+            assert!(err.contains("serial:<port|auto>:<payload>"), "{err}");
+        }
+        #[cfg(not(feature = "serial"))]
+        {
+            assert!(result.unwrap_err().contains("`serial` cargo feature"));
+        }
     }
 }

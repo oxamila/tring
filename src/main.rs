@@ -122,7 +122,14 @@ enum Cmd {
         quiet: bool,
     },
     /// Run a native tray/menu-bar quick settings menu (build with `--features tray`).
-    Tray,
+    Tray {
+        /// Register `tring tray` to start at login, then exit.
+        #[arg(long, conflicts_with = "uninstall_startup")]
+        install_startup: bool,
+        /// Remove the login startup entry, then exit.
+        #[arg(long, conflicts_with = "install_startup")]
+        uninstall_startup: bool,
+    },
     /// Print version, install method and update status.
     Version,
     /// Show the manual upgrade command for a newer release (never self-replaces).
@@ -352,7 +359,20 @@ fn run(cli: Cli) -> Result<i32, String> {
         Cmd::Init { target, apply } => cmd_init(target, apply),
         Cmd::Doctor => cmd_doctor(),
         Cmd::Overlay { quiet } => overlay::run(quiet),
-        Cmd::Tray => tray::run(),
+        Cmd::Tray {
+            install_startup,
+            uninstall_startup,
+        } => {
+            if install_startup {
+                println!("{}", tray::enable_startup()?);
+                Ok(0)
+            } else if uninstall_startup {
+                println!("{}", tray::disable_startup()?);
+                Ok(0)
+            } else {
+                tray::run()
+            }
+        }
         Cmd::Version => update::cmd_version(),
         Cmd::Update {
             channel,
@@ -532,7 +552,17 @@ fn cmd_doctor() -> Result<i32, String> {
         ),
         Err(_) => println!("overlay:   backend={}", overlay::backend_label()),
     }
-    println!("tray:      backend={}", tray::backend_label());
+    match tray::startup_enabled() {
+        Some(enabled) => println!(
+            "tray:      backend={}, start_at_login={}",
+            tray::backend_label(),
+            if enabled { "yes" } else { "no" }
+        ),
+        None => println!(
+            "tray:      backend={}, start_at_login=unavailable",
+            tray::backend_label()
+        ),
+    }
     Ok(if cfg.is_ok() { 0 } else { 1 })
 }
 

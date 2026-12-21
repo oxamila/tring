@@ -231,7 +231,7 @@ they exist.
 | `tring status [--json]` | Aggregate state plus per-session detail. |
 | `tring clear [--agent X] [--session S] [--from-stdin]` | Remove recorded session state so stuck overlay dots disappear immediately (all sessions when no filter is given). |
 | `tring overlay` | Run the always-on-top status-dot overlay until no visible sessions remain. |
-| `tring tray` | Run a native tray/menu-bar quick settings menu (build with `--features tray`). |
+| `tring tray [--install-startup\|--uninstall-startup]` | Run a native tray/menu-bar quick settings menu (build with `--features tray`), or register/remove its start-at-login entry. |
 | `tring test` | Sample `done` event. |
 | `tring init [target] [--apply]` | Print or install integration snippets and configuration. |
 | `tring doctor` | Environment and config check. |
@@ -397,7 +397,18 @@ status item (macOS) or tray icon (Linux/BSD StatusNotifierItem) to:
 
 Every change rewrites only the matching key in `config.toml` with `toml_edit`, so comments,
 formatting and rules are preserved. The tray process does not replace the one-shot event path; it
-runs only while you keep `tring tray` open. `tring doctor` reports the `tray` feature and backend.
+runs only while you keep `tring tray` open. To bring the icon back automatically after a reboot,
+check **Start at login** in the tray menu or run:
+
+```bash
+tring tray --install-startup
+tring tray --uninstall-startup   # remove it
+```
+
+This records `tring tray` in the user's login items: the `HKCU` Run key on Windows, a LaunchAgent
+in `~/Library/LaunchAgents` on macOS, or an XDG autostart `.desktop` entry on Linux/BSD. Normal
+commands and event hooks never register startup entries. `tring doctor` reports the `tray` feature,
+backend and `start_at_login` state.
 
 Platform details:
 
@@ -457,8 +468,8 @@ opening a PR. Releases are cut from `v*` tags — see [docs/DISTRIBUTION.md](doc
 
 ```bash
 cargo fmt --all -- --check
-cargo clippy --all-targets --features http,serial,overlay,tray -- -D warnings
-cargo test --release --features http,serial,overlay,tray
+cargo clippy --all-targets --features http,serial,overlay,tray,update -- -D warnings
+cargo test --release --features http,serial,overlay,tray,update
 
 # When touching npm/ or scripts/
 npm ci

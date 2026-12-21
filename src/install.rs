@@ -304,5 +304,73 @@ mod tests {
             display_path(&path, &home),
             format!("~{sep}.cargo{sep}bin{sep}tring")
         );
+        assert_eq!(display_path(&home, &home), "~");
+        let sibling = PathBuf::from("/home/<user>2/tring");
+        assert_eq!(display_path(&sibling, &home), sibling.to_string_lossy());
+    }
+
+    #[test]
+    fn parses_method_overrides_and_ignores_unknown_values() {
+        for (raw, expected) in [
+            ("npm", InstallMethod::Npm),
+            ("BUN", InstallMethod::Bun),
+            ("pnpm", InstallMethod::Pnpm),
+            ("yarn", InstallMethod::Yarn),
+            ("cargo", InstallMethod::Cargo),
+            ("brew", InstallMethod::Homebrew),
+            ("homebrew", InstallMethod::Homebrew),
+            ("scoop", InstallMethod::Scoop),
+            ("winget", InstallMethod::Winget),
+            ("choco", InstallMethod::Chocolatey),
+            ("nix", InstallMethod::Nix),
+            ("dev", InstallMethod::DevBuild),
+            ("archive", InstallMethod::ReleaseArchive),
+        ] {
+            assert_eq!(parse_method(raw), Some(expected), "{raw}");
+        }
+        assert_eq!(parse_method("unknown"), None);
+        assert_eq!(
+            classify(Path::new("/usr/bin/tring"), Some("unknown")),
+            InstallMethod::System
+        );
+    }
+
+    #[test]
+    fn every_managed_install_prints_a_command_and_manual_ones_do_not() {
+        let managed = [
+            (InstallMethod::Npm, "npm"),
+            (InstallMethod::Bun, "bun"),
+            (InstallMethod::Pnpm, "pnpm"),
+            (InstallMethod::Yarn, "yarn"),
+            (InstallMethod::Cargo, "cargo"),
+            (InstallMethod::Homebrew, "brew"),
+            (InstallMethod::Scoop, "scoop"),
+            (InstallMethod::Winget, "winget"),
+            (InstallMethod::Chocolatey, "choco"),
+            (InstallMethod::Nix, "nix"),
+            (InstallMethod::DevBuild, "cargo build"),
+        ];
+        for (method, expected) in managed {
+            let command = upgrade_command(method, "v1.2.3", "http").unwrap();
+            assert!(command.contains(expected), "{method:?}: {command}");
+            assert!(!command.contains("vv"), "{method:?}: {command}");
+            assert!(!command.contains('\n'), "{method:?}: {command}");
+            assert!(!method.label().is_empty());
+        }
+        assert_eq!(
+            upgrade_command(InstallMethod::ReleaseArchive, "1.2.3", "http"),
+            None
+        );
+        assert_eq!(
+            upgrade_command(InstallMethod::System, "1.2.3", "http"),
+            None
+        );
+        assert_eq!(current_features().is_empty(), {
+            !(cfg!(feature = "http")
+                || cfg!(feature = "serial")
+                || cfg!(feature = "overlay")
+                || cfg!(feature = "tray")
+                || cfg!(feature = "update"))
+        });
     }
 }
