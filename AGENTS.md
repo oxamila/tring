@@ -38,12 +38,14 @@ configures one.
 
 ## Before you open a pull request
 
-Run and make pass (CI runs the same commands on Linux, Windows and macOS):
+Run and make pass (CI runs these on Linux, Windows and macOS, plus the minimal default build):
 
 ```bash
 cargo fmt --all -- --check
-cargo clippy --all-targets --features http,serial,overlay -- -D warnings
-cargo test --release --features http,serial,overlay
+cargo clippy --all-targets -- -D warnings
+cargo clippy --all-targets --features http,serial,overlay,tray,update -- -D warnings
+cargo test --release --features http,serial,overlay,tray,update
+cargo test --release
 ```
 
 Also, when changing `npm/` or `scripts/`:
@@ -94,6 +96,39 @@ Repo-wide rules:
 - The OpenCode plugin (`init.rs`, `apply_opencode`) must stay a plain `{ id, setup }` object with
   no imports from OpenCode packages, spawn the binary detached, and never block the event loop.
 - Accessibility and plain language: docs are user-facing; keep them accurate and free of hype.
+
+## Rust style and clean code
+
+Write code a person can read and maintain without extra context. Boring, explicit code wins over
+clever shortcuts.
+
+- **Readable first.** Use clear names, small focused functions, early returns and shallow nesting.
+  Keep control flow obvious; avoid dense one-liners and premature abstractions. Extract a helper
+  when a function gets long or logic repeats, not just to shorten it.
+- **Borrow before cloning.** Take `&str`, `&[T]`, `&Path`, `&T` when ownership is not needed; clone
+  only when the value must be stored or moved. Pass small `Copy` values by value. Use `Cow` when
+  ownership is genuinely conditional.
+- **Errors, not panics.** Return `Result<T, E>` for fallible work, propagate with `?`, and add
+  context where a user sees the message. Never use `unwrap()` / `expect()` / `panic!` outside
+  tests unless a failed invariant makes continuing impossible (document why). Keep user-facing
+  errors short and actionable.
+- **Stay dependency-light.** Prefer the existing `Result<T, String>` style and small enums over
+  adding `anyhow` / `thiserror` to the default binary. Do not add an async runtime (Tokio, etc.);
+  the event path is synchronous and one-shot. Any new dependency must be behind a cargo feature
+  and justified by a concrete capability.
+- **Model states explicitly.** Use enums instead of `String`/boolean combinations, use exhaustive
+  `match` for domain logic, and avoid `_ =>` catch-alls that would silently swallow a new variant.
+  Make invalid states unrepresentable where practical.
+- **Minimal public surface.** Keep types, functions and modules private unless another module
+  needs them; group related code in the same module. Prefer reusable pure helpers for platform
+  logic so tests run everywhere.
+- **Comments explain why.** `//` comments cover rationale, quirks and safety notes; `///` covers
+  public behavior and usage. Do not restate the code, leave commented-out code behind, or add
+  noise. Link open work as `TODO(#issue): ...`.
+- **Lints with intent.** Keep `cargo clippy -- -D warnings` clean. Avoid `#[allow(...)]`; when a
+  platform or test helper truly needs it, keep it narrow and add a short reason comment.
+- **Tests describe behavior.** Use descriptive test names, cover success, edge and error cases,
+  and keep each test focused. Tests remain development-only (see repo-wide rules).
 
 ## Repo map
 
