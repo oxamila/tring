@@ -44,7 +44,7 @@ uploads the archives as workflow artifacts only.
 
 Never move or re-push an existing tag; cut a new patch version instead.
 
-## 2. npm / Bun wrapper — staged, published manually
+## 2. npm / Bun wrapper - staged and published automatically
 
 npm/ is the launcher package (`@oxamila/tring`), and each platform gets its own tiny package
 `@oxamila/tring-<os>-<arch>` carrying only the binary. The launcher source is TypeScript
@@ -64,7 +64,26 @@ via `package.json`, manual `node_modules` walk) to cover npm, Bun global install
 virtual store, and prints runtime-appropriate reinstall hints when the platform package is
 missing.
 
-### Staging and publishing
+### Staging and automated publishing
+
+Pushing a release tag `vX.Y.Z` runs the `publish-npm` job in `.github/workflows/release.yml`:
+
+1. Checks that the tag, `Cargo.toml`, `npm/package.json` and all `optionalDependencies` versions
+   match.
+2. Stages every platform package from the release archives on Linux, so Unix binaries keep their
+   executable bit even though the Windows archive is built elsewhere.
+3. Packs each Unix platform package and fails before publishing unless the tarball contains
+   `package/bin/tring` with mode `755`.
+4. Publishes every `@oxamila/tring-<platform>` package first, then `@oxamila/tring`. Versions that
+   already exist on npm are skipped, so a re-run is safe.
+5. Uses dist-tag `alpha` for `X.Y.Z-alpha.N`, `beta` for `X.Y.Z-beta.N`/`-rc.N`, and `latest` for
+   stable releases, so prereleases never move `latest`.
+
+The job authenticates with the `NPM_TOKEN` repository secret (an npm automation/granular token
+with publish access to the `@oxamila` packages and 2FA bypass). The token is stored only in GitHub
+Actions secrets, never in the repository.
+
+Local staging and manual publishing (for testing) still work:
 
 ```bash
 # One-time dev setup: compiles the TypeScript launcher and staging script.
@@ -82,15 +101,12 @@ npm publish npm/platforms/<platform> --access public             # @oxamila/trin
 (cd npm && npm publish --access public)                          # @oxamila/tring
 ```
 
-For prerelease versions, publish with the matching dist-tag so `latest` keeps pointing at the
-current stable release: `--tag beta` for `X.Y.Z-beta.N`/`-rc.N` and `--tag alpha` for
-`X.Y.Z-alpha.N` (platform packages and the wrapper). Stable publishes without `--tag` (or with
-`--tag latest`).
-
-`scripts/stage-npm.js` stamps the version from `npm/package.json`, sets `os`/`cpu` so npm filters
-by platform, and marks the binary executable on Unix. `npm/platforms/` is git-ignored. Publishing
-the wrapper runs its `prepack` hook, which rebuilds `npm/bin/tring.js` from TypeScript and packs
-only the compiled launcher (never the `.ts` source).
+Stage Unix packages on Linux or macOS: the staging script checks that the executable bit is set
+and fails otherwise. The launcher also restores the executable bit when an installed Unix binary
+lacks it. `scripts/stage-npm.js` stamps the version from `npm/package.json`, sets `os`/`cpu` so
+npm filters by platform, and marks the binary executable on Unix. `npm/platforms/` is git-ignored.
+Publishing the wrapper runs its `prepack` hook, which rebuilds `npm/bin/tring.js` from TypeScript
+and packs only the compiled launcher (never the `.ts` source).
 
 Platform keys: `win32-x64`, `win32-arm64`, `darwin-x64`, `darwin-arm64`, `linux-x64`,
 `linux-arm64`. The release workflow currently builds the five targets above (everything except
@@ -105,9 +121,13 @@ Platform keys: `win32-x64`, `win32-arm64`, `darwin-x64`, `darwin-arm64`, `linux-
 
 ## Required secrets and settings
 
-None are stored in the repository. The workflows only use the automatically provided
-`GITHUB_TOKEN`, scoped to what each job needs (`contents: read` by default; `contents: write` and
-`actions: read` only for the release job).
+No secrets are stored in the repository. Workflows use the automatically provided `GITHUB_TOKEN`,
+scoped to what each job needs (`contents: read` by default; `contents: write` and `actions: read`
+only for the release job), plus one repository secret for npm publishing:
+
+- `NPM_TOKEN`: npm automation/granular token allowed to publish `@oxamila/tring` and all
+  `@oxamila/tring-*` packages with 2FA bypass. Used only by the `publish-npm` job, which is
+  restricted to tag pushes. Rotate it immediately if it is ever exposed.
 
 Repository settings that back this up (configured on GitHub, not in git):
 

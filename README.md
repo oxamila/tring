@@ -96,7 +96,7 @@ tring init claude --apply       # additionally patches ~/.claude/settings.json
 tring init opencode --apply     # installs the OpenCode V2 plugin
 tring init pi --apply           # installs the Pi extension
 tring init codex --apply        # also: gemini, qwen, droid, cursor, copilot, crush
-tring test                      # fires a sample event; you should hear it
+tring test                      # extracts bundled sounds and fires a sample event
 tring doctor                    # checks config, sounds, state dir, enabled features
 tring watch --once              # shows which known agents are running right now
 ```
@@ -232,7 +232,7 @@ they exist.
 | `tring clear [--agent X] [--session S] [--from-stdin]` | Remove recorded session state so stuck overlay dots disappear immediately (all sessions when no filter is given). |
 | `tring overlay` | Run the always-on-top status-dot overlay until no visible sessions remain. |
 | `tring tray [--install-startup\|--uninstall-startup]` | Run a native tray/menu-bar quick settings menu (build with `--features tray`), or register/remove its start-at-login entry. |
-| `tring test` | Sample `done` event. |
+| `tring test` | Sample `done` event; extracts bundled sounds on first run and exits non-zero if an output fails. |
 | `tring init [target] [--apply]` | Print or install integration snippets and configuration. |
 | `tring doctor` | Environment and config check. |
 | `tring sounds` | Re-extract bundled chimes. |
