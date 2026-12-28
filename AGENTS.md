@@ -154,8 +154,12 @@ clever shortcuts.
 - Work on a branch, never directly on `main`. Open a PR; the maintainer (`@oxamila`) is the only
   reviewer and the only person who merges.
 - Squash-merge is the only merge method.
-- Commit messages: imperative mood, short first line. No secrets, tokens, or personal data in
-  commit messages, branch names, or tags.
+- Commit messages must follow the Conventional Commits specification:
+  `<type>[optional scope]: <description>` (for example `fix(npm): keep Unix binaries executable`).
+  Use the common types (`feat`, `fix`, `docs`, `test`, `refactor`, `build`, `ci`, `chore`), keep
+  the description imperative and short, and mark breaking changes with `!` or a
+  `BREAKING CHANGE:` footer. This keeps history readable and supports automated changelogs and
+  versioning. No secrets, tokens, or personal data in commit messages, branch names, or tags.
 - Do not add third-party actions without a pinned major version and a clear need; prefer the
   GitHub-maintained (`actions/*`) and well-known (`dtolnay/rust-toolchain`, `Swatinem/rust-cache`,
   `gitleaks/gitleaks-action`) actions already in use.
