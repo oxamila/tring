@@ -122,6 +122,15 @@ jobs:
           (cd npm && npm pack --dry-run)
           test -f npm/bin/tring.js
 
+      - name: Verify staged Unix binary stays executable in the npm tarball
+        run: |
+          mkdir -p target/x86_64-unknown-linux-gnu/release
+          printf '#!/bin/sh\nexit 0\n' > target/x86_64-unknown-linux-gnu/release/tring
+          node scripts/stage-npm.js --target x86_64-unknown-linux-gnu --out /tmp/tring-npm-stage
+          test "$(stat -c %a /tmp/tring-npm-stage/linux-x64/bin/tring)" = "755"
+          (cd /tmp/tring-npm-stage/linux-x64 && npm pack --silent >/dev/null)
+          tar -tvzf /tmp/tring-npm-stage/linux-x64/*.tgz | grep -E '^-rwxr-xr-x .*package/bin/tring$'
+
   # Single required status check for branch protection. It fails if any job above did not
   # succeed (including skipped or cancelled ones).
   ci:

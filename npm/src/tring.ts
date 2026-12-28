@@ -64,6 +64,18 @@ if (!binary) {
   process.exit(1);
 }
 
+// Some published Unix tarballs lose the executable bit (for example when packed on Windows).
+// Restore it when permitted so the install still runs without a manual `chmod +x`.
+if (process.platform !== "win32") {
+  try {
+    if ((fs.statSync(binary).mode & 0o111) === 0) {
+      fs.chmodSync(binary, 0o755);
+    }
+  } catch {
+    // Read-only installs: let spawn report the real error below.
+  }
+}
+
 // Let the binary report the right manual upgrade command (`tring -v` / `tring update`).
 const userAgent = process.env.npm_config_user_agent ?? "";
 const manager = ["bun", "pnpm", "yarn", "npm"].find((m) => userAgent.startsWith(`${m}/`));
