@@ -61,11 +61,15 @@ pub fn dispatch(spec: &str, ctx: &Ctx, dry: bool) -> Result<String, String> {
     match kind.as_str() {
         "sound" => {
             let path = paths::expand_tilde(expand(rest.trim(), ctx).trim());
-            if !path.exists() {
-                return Err(format!("sound file not found: {}", path.display()));
-            }
             if dry {
-                return Ok(format!("would play sound: {}", path.display()));
+                let missing = if path.exists() { "" } else { " (file missing)" };
+                return Ok(format!("would play sound: {}{missing}", path.display()));
+            }
+            if !path.exists() {
+                return Err(format!(
+                    "sound file not found: {} (run `tring sounds` or `tring init --apply` to extract the bundled chimes)",
+                    path.display()
+                ));
             }
             play_sound(&path)?;
             Ok(format!("sound: {}", path.display()))
@@ -508,6 +512,28 @@ mod tests {
         assert!(dispatch("unknown:x", &ctx, true)
             .unwrap_err()
             .contains("unknown output kind"));
+    }
+
+    #[test]
+    fn missing_sound_error_hints_at_extraction_and_dry_run_reports_it() {
+        let ev = Event::new("a".into(), "s".into(), State::Done);
+        let agg = Aggregate {
+            state: "done",
+            sessions: vec![],
+        };
+        let ctx = sample_ctx(&ev, &agg);
+        let missing = std::env::temp_dir().join(format!(
+            "tring-missing-sound-{}-{}.wav",
+            std::process::id(),
+            crate::event::now_millis()
+        ));
+        let spec = format!("sound:{}", missing.to_string_lossy());
+        let err = dispatch(&spec, &ctx, false).unwrap_err();
+        assert!(err.contains("sound file not found"), "{err}");
+        assert!(err.contains("tring sounds"), "{err}");
+        let planned = dispatch(&spec, &ctx, true).unwrap();
+        assert!(planned.contains("would play sound:"), "{planned}");
+        assert!(planned.contains("(file missing)"), "{planned}");
     }
 
     #[test]
