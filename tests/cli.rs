@@ -766,7 +766,11 @@ fn cursor_copilot_apply_install_flat_hooks() {
         .output()
         .unwrap();
     assert!(out.status.success());
+    let cursor_out = stdout_of(&out);
+    assert!(cursor_out.contains("created "), "{cursor_out}");
+    assert!(!cursor_out.contains("backup:"), "{cursor_out}");
     let cursor_path = home.join(".cursor").join("hooks.json");
+    assert!(!home.join(".cursor").join("hooks.json.bak").exists());
     assert_flat_hooks(
         &cursor_path,
         "cursor",

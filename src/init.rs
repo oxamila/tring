@@ -361,12 +361,35 @@ fn backup_path(path: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
-fn backup(path: &Path) -> PathBuf {
-    let bak = backup_path(path);
-    if path.exists() {
-        let _ = fs::copy(path, &bak);
+/// Copy `path` to `<path>.bak` once. An existing backup is kept so the original pre-tring
+/// config is never overwritten; returns `None` when there was no file to back up.
+fn backup(path: &Path) -> Result<Option<PathBuf>, String> {
+    if !path.exists() {
+        return Ok(None);
     }
-    bak
+    let bak = backup_path(path);
+    if bak.exists() {
+        return Ok(Some(bak));
+    }
+    fs::copy(path, &bak).map_err(|e| {
+        format!(
+            "cannot back up {} to {}: {e}",
+            path.display(),
+            bak.display()
+        )
+    })?;
+    Ok(Some(bak))
+}
+
+fn updated_message(path: &Path, backup: Option<&Path>, next: &str) -> String {
+    match backup {
+        Some(bak) => format!(
+            "updated {} (backup: {})\n{next}",
+            path.display(),
+            bak.display()
+        ),
+        None => format!("created {}\n{next}", path.display()),
+    }
 }
 
 /// True only for commands looking like a tring hook, not for any command that mentions the word.
@@ -440,19 +463,20 @@ fn read_json_object(path: &Path) -> Result<Value, String> {
     Ok(v)
 }
 
-fn write_json_with_backup(path: &Path, root: &Value) -> Result<PathBuf, String> {
+fn write_json_with_backup(path: &Path, root: &Value) -> Result<Option<PathBuf>, String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
     }
-    backup(path);
+    let backup = backup(path)?;
     let pretty = serde_json::to_string_pretty(root).map_err(|e| e.to_string())?;
-    fs::write(path, pretty + "\n").map_err(|e| format!("write {}: {e}", path.display()))?;
-    Ok(backup_path(path))
+    crate::event::write_atomic(path, (pretty + "\n").as_bytes())
+        .map_err(|e| format!("write {}: {e}", path.display()))?;
+    Ok(backup)
 }
 
 /// Merge `{"hooks": {Event: [matcher groups]}}` JSON (Claude/Codex/Gemini/Qwen/Droid style).
-fn apply_nested_hooks(path: &Path, events: &[(&str, String)]) -> Result<PathBuf, String> {
+fn apply_nested_hooks(path: &Path, events: &[(&str, String)]) -> Result<Option<PathBuf>, String> {
     let mut root = read_json_object(path)?;
     let hooks = root
         .as_object_mut()
@@ -478,7 +502,7 @@ fn apply_flat_hooks(
     version: bool,
     with_type: bool,
     events: &[(&str, String)],
-) -> Result<PathBuf, String> {
+) -> Result<Option<PathBuf>, String> {
     let mut root = read_json_object(path)?;
     let obj = root.as_object_mut().unwrap();
     if version && !obj.contains_key("version") {
@@ -649,7 +673,8 @@ pub fn apply_opencode() -> Result<String, String> {
     let exe_lit = serde_json::to_string(&exe_str).map_err(|e| e.to_string())?;
     let source = OPENCODE_PLUGIN.replace("__TRING__", &exe_lit);
     let plugin_file = plugin_dir.join("index.ts");
-    fs::write(&plugin_file, source).map_err(|e| format!("write {}: {e}", plugin_file.display()))?;
+    crate::event::write_atomic(&plugin_file, source.as_bytes())
+        .map_err(|e| format!("write {}: {e}", plugin_file.display()))?;
     let mut notes = vec![format!("wrote {}", plugin_file.display())];
 
     let registration = plugin_dir.to_string_lossy().replace('\\', "/");
@@ -658,19 +683,21 @@ pub fn apply_opencode() -> Result<String, String> {
         let text = fs::read_to_string(&cfg).unwrap_or_default();
         match serde_json::from_str::<Value>(&text) {
             Ok(mut v) if v.is_object() => {
-                backup(&cfg);
                 let obj = v.as_object_mut().unwrap();
                 let arr = obj.entry("plugins".to_string()).or_insert_with(|| json!([]));
                 if let Some(list) = arr.as_array_mut() {
                     let present = list.iter().any(|x| {
                         x.as_str() == Some(registration.as_str())
-                            || x.get("package").and_then(|p| p.as_str()) == Some(registration.as_str())
+                            || x.get("package").and_then(|p| p.as_str())
+                                == Some(registration.as_str())
                     });
                     if !present {
                         list.push(json!(registration));
                     }
+                    let _backup = backup(&cfg)?;
                     let pretty = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
-                    fs::write(&cfg, pretty + "\n").map_err(|e| format!("write {}: {e}", cfg.display()))?;
+                    crate::event::write_atomic(&cfg, (pretty + "\n").as_bytes())
+                        .map_err(|e| format!("write {}: {e}", cfg.display()))?;
                     notes.push(format!("registered plugin dir in {}", cfg.display()));
                 } else {
                     notes.push(format!(
@@ -689,7 +716,8 @@ pub fn apply_opencode() -> Result<String, String> {
     } else {
         let v = json!({ "$schema": "https://opencode.ai/config.json", "plugins": [registration] });
         let pretty = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
-        fs::write(&cfg, pretty + "\n").map_err(|e| format!("write {}: {e}", cfg.display()))?;
+        crate::event::write_atomic(&cfg, (pretty + "\n").as_bytes())
+            .map_err(|e| format!("write {}: {e}", cfg.display()))?;
         notes.push(format!("created {}", cfg.display()));
     }
     notes.push("OpenCode reloads config live; start a session and watch `tring status`.".into());
@@ -803,7 +831,8 @@ pub fn apply_pi() -> Result<String, String> {
     let exe_lit = serde_json::to_string(&exe_str).map_err(|e| e.to_string())?;
     let source = PI_EXTENSION.replace("__TRING__", &exe_lit);
     let file = dir.join("index.ts");
-    fs::write(&file, source).map_err(|e| format!("write {}: {e}", file.display()))?;
+    crate::event::write_atomic(&file, source.as_bytes())
+        .map_err(|e| format!("write {}: {e}", file.display()))?;
     Ok(format!(
         "wrote {}\nRestart Pi or run /reload to load the extension; then check `tring status`.",
         file.display()
@@ -849,10 +878,10 @@ pub fn apply_codex() -> Result<String, String> {
         ],
     );
     let bak = apply_nested_hooks(&path, &events)?;
-    Ok(format!(
-        "updated {} (backup: {})\nStart a new Codex session and approve the hooks if Codex asks.",
-        path.display(),
-        bak.display()
+    Ok(updated_message(
+        &path,
+        bak.as_deref(),
+        "Start a new Codex session and approve the hooks if Codex asks.",
     ))
 }
 
@@ -871,10 +900,10 @@ pub fn apply_gemini() -> Result<String, String> {
         ],
     );
     let bak = apply_nested_hooks(&path, &events)?;
-    Ok(format!(
-        "updated {} (backup: {})\nRestart Gemini CLI or reload hooks to pick up the changes.",
-        path.display(),
-        bak.display()
+    Ok(updated_message(
+        &path,
+        bak.as_deref(),
+        "Restart Gemini CLI or reload hooks to pick up the changes.",
     ))
 }
 
@@ -894,10 +923,10 @@ pub fn apply_qwen() -> Result<String, String> {
         ],
     );
     let bak = apply_nested_hooks(&path, &events)?;
-    Ok(format!(
-        "updated {} (backup: {})\nRestart Qwen Code or reload its hooks to pick up the changes.",
-        path.display(),
-        bak.display()
+    Ok(updated_message(
+        &path,
+        bak.as_deref(),
+        "Restart Qwen Code or reload its hooks to pick up the changes.",
     ))
 }
 
@@ -916,10 +945,10 @@ pub fn apply_droid() -> Result<String, String> {
         ],
     );
     let bak = apply_nested_hooks(&path, &events)?;
-    Ok(format!(
-        "updated {} (backup: {})\nRestart Droid to load the new hooks.",
-        path.display(),
-        bak.display()
+    Ok(updated_message(
+        &path,
+        bak.as_deref(),
+        "Restart Droid to load the new hooks.",
     ))
 }
 
@@ -933,10 +962,10 @@ pub fn apply_cursor() -> Result<String, String> {
         &[("beforeSubmitPrompt", "working"), ("stop", "done")],
     );
     let bak = apply_flat_hooks(&path, true, false, &events)?;
-    Ok(format!(
-        "updated {} (backup: {})\nCursor reloads hooks.json automatically.",
-        path.display(),
-        bak.display()
+    Ok(updated_message(
+        &path,
+        bak.as_deref(),
+        "Cursor reloads hooks.json automatically.",
     ))
 }
 
@@ -952,10 +981,10 @@ pub fn apply_copilot() -> Result<String, String> {
         &[("userPromptSubmitted", "working"), ("agentStop", "done")],
     );
     let bak = apply_flat_hooks(&path, true, true, &events)?;
-    Ok(format!(
-        "updated {} (backup: {})\nRestart GitHub Copilot CLI to load the user hooks.",
-        path.display(),
-        bak.display()
+    Ok(updated_message(
+        &path,
+        bak.as_deref(),
+        "Restart GitHub Copilot CLI to load the user hooks.",
     ))
 }
 
@@ -1022,12 +1051,13 @@ pub fn apply_crush() -> Result<String, String> {
         fs::create_dir_all(parent)
             .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
     }
-    backup(&path);
-    fs::write(&path, new_text).map_err(|e| format!("write {}: {e}", path.display()))?;
-    Ok(format!(
-        "updated {} (backup: {})\nRestart Crush to load the hooks.",
-        path.display(),
-        backup_path(&path).display()
+    let bak = backup(&path)?;
+    crate::event::write_atomic(&path, new_text.as_bytes())
+        .map_err(|e| format!("write {}: {e}", path.display()))?;
+    Ok(updated_message(
+        &path,
+        bak.as_deref(),
+        "Restart Crush to load the hooks.",
     ))
 }
 
@@ -1097,13 +1127,14 @@ pub fn apply_claude() -> Result<String, String> {
         ensure_hook(hooks, event, cmd)
             .map_err(|err| format!("{err} in {}; not modifying it", path.display()))?;
     }
-    backup(&path);
+    let bak = backup(&path)?;
     let pretty = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?;
-    fs::write(&path, pretty + "\n").map_err(|e| format!("write {}: {e}", path.display()))?;
-    Ok(format!(
-        "updated {} (backup: {})\nNow run `tring test` and then finish a Claude Code turn.",
-        path.display(),
-        backup_path(&path).display()
+    crate::event::write_atomic(&path, (pretty + "\n").as_bytes())
+        .map_err(|e| format!("write {}: {e}", path.display()))?;
+    Ok(updated_message(
+        &path,
+        bak.as_deref(),
+        "Now run `tring test` and then finish a Claude Code turn.",
     ))
 }
 
@@ -1206,17 +1237,52 @@ mod tests {
     fn nested_hooks_merge_preserves_existing_config_and_writes_backup() {
         let dir = temp_dir("nested");
         let path = dir.join("hooks.json");
-        fs::write(&path, r#"{"keep":true,"hooks":{"Stop":[]}}"#).unwrap();
+        let original = r#"{"keep":true,"hooks":{"Stop":[]}}"#;
+        fs::write(&path, original).unwrap();
         let events = vec![
             ("Stop", "tring event done --from-stdin".to_string()),
             ("Start", "tring event working --from-stdin".to_string()),
         ];
-        apply_nested_hooks(&path, &events).unwrap();
+        let bak = apply_nested_hooks(&path, &events).unwrap().unwrap();
         let root: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(root["keep"], true);
         assert_eq!(root["hooks"]["Stop"].as_array().unwrap().len(), 1);
         assert_eq!(root["hooks"]["Start"].as_array().unwrap().len(), 1);
-        assert!(dir.join("hooks.json.bak").exists());
+        assert_eq!(bak, dir.join("hooks.json.bak"));
+        assert_eq!(fs::read_to_string(&bak).unwrap(), original);
+
+        // Re-running keeps the original pre-tring backup intact.
+        apply_nested_hooks(
+            &path,
+            &[("Stop", "tring event done --from-stdin".to_string())],
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(&bak).unwrap(), original);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn new_files_have_no_backup_and_existing_backups_are_kept() {
+        let dir = temp_dir("backup");
+        let path = dir.join("hooks.json");
+        assert_eq!(backup(&path).unwrap(), None);
+
+        fs::write(&path, "original").unwrap();
+        let first = backup(&path).unwrap().unwrap();
+        assert_eq!(fs::read_to_string(&first).unwrap(), "original");
+        fs::write(&path, "changed").unwrap();
+        let second = backup(&path).unwrap().unwrap();
+        assert_eq!(second, first);
+        assert_eq!(fs::read_to_string(&first).unwrap(), "original");
+
+        let fresh = dir.join("fresh.json");
+        let bak = apply_nested_hooks(
+            &fresh,
+            &[("Stop", "tring event done --from-stdin".to_string())],
+        )
+        .unwrap();
+        assert_eq!(bak, None);
+        assert!(!dir.join("fresh.json.bak").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 
