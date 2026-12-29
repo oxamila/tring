@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-#[cfg(unix)]
+#[cfg(all(unix, feature = "tray"))]
 use crate::event::write_atomic;
 #[cfg(unix)]
 use crate::paths;
@@ -22,7 +22,7 @@ fn current_exe() -> Result<PathBuf, String> {
     std::env::current_exe().map_err(|e| format!("cannot locate tring executable: {e}"))
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, feature = "tray"))]
 fn write_startup_file(path: &Path, content: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
