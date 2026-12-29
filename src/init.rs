@@ -452,13 +452,30 @@ type AnyEvent = {
   data?: { sessionID?: string; status?: { type?: string }; form?: { sessionID?: string } }
 }
 
+const queues = new Map<string, Promise<void>>()
+
+function runTring(args: string[]): Promise<void> {
+  return new Promise((resolve) => {
+    try {
+      const child = spawn(TRING, args, { detached: true, stdio: "ignore", windowsHide: true })
+      child.on("error", () => resolve())
+      child.on("exit", () => resolve())
+      child.unref()
+    } catch {
+      resolve()
+    }
+  })
+}
+
+// One tring invocation at a time per session keeps rapid state changes in order.
 function report(state: string, sessionID?: string) {
-  const args = ["event", state, "--agent", "opencode", "--session", sessionID || "opencode"]
-  try {
-    const child = spawn(TRING, args, { detached: true, stdio: "ignore", windowsHide: true })
-    child.on("error", () => {})
-    child.unref()
-  } catch {}
+  const session = sessionID || "opencode"
+  const args = ["event", state, "--agent", "opencode", "--session", session]
+  const queued = (queues.get(session) ?? Promise.resolve()).then(() => runTring(args))
+  queues.set(session, queued)
+  void queued.finally(() => {
+    if (queues.get(session) === queued) queues.delete(session)
+  })
 }
 
 // Map an OpenCode event to a tring state. Unknown events are ignored, so this keeps working
@@ -624,6 +641,26 @@ function sessionId(ctx: AnyContext): string {
   return "pi"
 }
 
+const queues = new Map<string, Promise<void>>()
+
+function runTring(args: string[]): Promise<void> {
+  return new Promise((resolve) => {
+    try {
+      const child = spawn(TRING, args, {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true,
+      })
+      child.on("error", () => resolve())
+      child.on("exit", () => resolve())
+      child.unref()
+    } catch {
+      resolve()
+    }
+  })
+}
+
+// One tring invocation at a time per session keeps rapid state changes in order.
 function report(state: string, ctx: AnyContext) {
   const session = sessionId(ctx)
   const now = Date.now()
@@ -632,15 +669,11 @@ function report(state: string, ctx: AnyContext) {
   lastKey = key
   lastAt = now
   const args = ["event", state, "--agent", "pi", "--session", session]
-  try {
-    const child = spawn(TRING, args, {
-      detached: true,
-      stdio: "ignore",
-      windowsHide: true,
-    })
-    child.on("error", () => {})
-    child.unref()
-  } catch {}
+  const queued = (queues.get(session) ?? Promise.resolve()).then(() => runTring(args))
+  queues.set(session, queued)
+  void queued.finally(() => {
+    if (queues.get(session) === queued) queues.delete(session)
+  })
 }
 
 export default function (pi: ExtensionAPI) {
@@ -1104,6 +1137,16 @@ mod tests {
         assert!(err.contains("not valid JSON"), "{err}");
         assert_eq!(fs::read_to_string(&path).unwrap(), "{not json");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn generated_plugins_queue_events_per_session() {
+        for source in [OPENCODE_PLUGIN, PI_EXTENSION] {
+            assert!(source.contains("const queues = new Map<string, Promise<void>>()"));
+            assert!(source.contains("function runTring(args: string[]): Promise<void>"));
+            assert!(source.contains("queues.get(session)"));
+            assert!(source.contains("if (queues.get(session) === queued) queues.delete(session)"));
+        }
     }
 
     #[test]
