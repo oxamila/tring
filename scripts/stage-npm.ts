@@ -102,7 +102,7 @@ const src = fs.existsSync(built)
     : null;
 if (!src) {
   console.error(
-    `Missing binary. Build it first:\n  cargo build --release --features http,serial,overlay --target ${t.triple}`
+    `Missing binary. Build it first:\n  cargo build --release --features http,serial,overlay,tray,update --target ${t.triple}`
   );
   process.exit(1);
 }
@@ -114,7 +114,15 @@ fs.mkdirSync(binDir, { recursive: true });
 
 const dest = path.join(binDir, t.exe);
 fs.copyFileSync(src, dest);
-if (t.os !== "win32") fs.chmodSync(dest, 0o755);
+if (t.os !== "win32") {
+  fs.chmodSync(dest, 0o755);
+  if (process.platform !== "win32" && (fs.statSync(dest).mode & 0o111) === 0) {
+    console.error(
+      `Staged ${dest} is not executable. Stage Unix packages on Linux or macOS (the release workflow does this).`
+    );
+    process.exit(1);
+  }
+}
 
 // Ship license and a short README so every registry page is self-explanatory.
 fs.copyFileSync(path.join(root, "LICENSE"), path.join(pkgDir, "LICENSE"));

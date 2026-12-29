@@ -211,7 +211,7 @@ fn run(cli: Cli) -> Result<i32, String> {
             ev.message = message;
             ev.duration_ms = duration_ms;
             match emit(ev, dry_run, false) {
-                Ok(code) => Ok(code),
+                Ok(_) => Ok(0),
                 // A broken local config must never make an agent's hook fail.
                 Err(e) if !dry_run => {
                     eprintln!("tring: {e}");
@@ -350,9 +350,21 @@ fn run(cli: Cli) -> Result<i32, String> {
             Ok(0)
         }
         Cmd::Test { dry_run } => {
+            if !dry_run {
+                for note in init::write_assets(false)? {
+                    println!("{note}");
+                }
+            }
             let mut ev = Event::new("tring".into(), "test".into(), State::Done);
             ev.message = Some("test event".into());
-            emit(ev, dry_run, true)?;
+            let outcome = emit(ev, dry_run, true)?;
+            if outcome.failed_outputs > 0 {
+                return Err(format!(
+                    "test event failed: {} output{} failed",
+                    outcome.failed_outputs,
+                    if outcome.failed_outputs == 1 { "" } else { "s" }
+                ));
+            }
             println!("tring: test event dispatched — you should have heard/saw it");
             Ok(0)
         }
@@ -566,7 +578,12 @@ fn cmd_doctor() -> Result<i32, String> {
     Ok(if cfg.is_ok() { 0 } else { 1 })
 }
 
-fn emit(ev: Event, dry_run: bool, force: bool) -> Result<i32, String> {
+#[derive(Debug, Default)]
+struct EmitOutcome {
+    failed_outputs: usize,
+}
+
+fn emit(ev: Event, dry_run: bool, force: bool) -> Result<EmitOutcome, String> {
     let cfg = Config::load()?;
     // Debounce: a repeated identical state within the window is recorded (so the session's
     // timestamp stays fresh) but does not re-run rules. Wrapper/test/watch transitions pass force.
@@ -581,7 +598,7 @@ fn emit(ev: Event, dry_run: bool, force: bool) -> Result<i32, String> {
                     ev.state.as_str(),
                     elapsed
                 ));
-                return Ok(0);
+                return Ok(EmitOutcome::default());
             }
         }
     }
@@ -599,6 +616,7 @@ fn emit(ev: Event, dry_run: bool, force: bool) -> Result<i32, String> {
         event::aggregate(cfg.general.stale_after_secs)
     };
     let ctx = Ctx { ev: &ev, agg: &agg };
+    let mut outcome = EmitOutcome::default();
     for spec in cfg.actions_for(ev.state.as_str()) {
         match output::dispatch(&spec, &ctx, dry_run) {
             Ok(line) => {
@@ -608,6 +626,7 @@ fn emit(ev: Event, dry_run: bool, force: bool) -> Result<i32, String> {
                 event::debug_log(&format!("ok {line}"));
             }
             Err(e) => {
+                outcome.failed_outputs += 1;
                 event::debug_log(&format!("err {e}"));
                 if dry_run {
                     println!("ERROR: {e}");
@@ -617,6 +636,6 @@ fn emit(ev: Event, dry_run: bool, force: bool) -> Result<i32, String> {
             }
         }
     }
-    // Output failures never fail the agent's hook or wrapper: the exit code is always 0 here.
-    Ok(0)
+    // Output failures never fail the agent's hook or wrapper: callers ignore the count.
+    Ok(outcome)
 }

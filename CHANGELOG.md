@@ -57,6 +57,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Release tags now publish the npm packages automatically from `.github/workflows/release.yml`:
+  the `publish-npm` job stages every platform package from the release archives on Linux (so Unix
+  binaries keep their executable bit), verifies the packed tarballs, publishes the platform
+  packages first and then `@oxamila/tring`, and uses the `alpha`/`beta` dist-tags for prerelease
+  versions while stable releases update `latest`.
+
 - Maintain the npm launcher and staging script as TypeScript (`npm/src/tring.ts`,
   `scripts/stage-npm.ts`); compiled JavaScript is built into git-ignored paths by
   `npm run build` and npm's `prepack` hook. Published packages still run on Node 18+ and Bun.
@@ -66,6 +72,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `tring test` now extracts the bundled sounds on first run instead of failing on a fresh install,
+  prints an actionable hint (`tring sounds` or `tring init --apply`) when a configured sound file
+  is missing, and exits non-zero without printing the success line when any output fails.
+  `tring test --dry-run` reports missing files without writing anything.
+- npm platform packages published for Linux and macOS now stay executable. Staging on Linux/macOS
+  fails if the executable bit could not be applied, the release workflow checks the packed tarball
+  mode before publishing, and the launcher restores the executable bit on Unix when the installed
+  binary lacks it.
 - Claude Code integration now also wires `StopFailure` (quota/API errors) to `error`, `Interrupt`
   to `done`, and `SessionEnd` to `tring clear --from-stdin`. Turns that end without `Stop` no
   longer leave the overlay showing a blue `working` dot until the session goes stale.

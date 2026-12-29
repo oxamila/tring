@@ -1256,6 +1256,89 @@ fn test_command_dry_run_uses_configured_outputs_without_writing() {
 }
 
 #[test]
+fn test_command_dry_run_on_fresh_install_reports_missing_sound_without_writing() {
+    let d = sandbox("test-dry-fresh");
+    let out = tring(&d).args(["test", "--dry-run"]).output().unwrap();
+    assert!(out.status.success());
+    let text = stdout_of(&out);
+    assert!(text.contains("would play sound:"), "{text}");
+    assert!(text.contains("(file missing)"), "{text}");
+    assert!(
+        !d.join("config").join("sounds").exists(),
+        "dry-run must not extract sounds"
+    );
+}
+
+#[test]
+fn test_command_fails_when_an_output_fails() {
+    let d = sandbox("test-fail");
+    let missing = d.join("missing.wav");
+    write_config(
+        &d,
+        &format!(
+            "[[rule]]\non = \"done\"\ndo = [\"sound:{}\"]\n",
+            fwd(&missing)
+        ),
+    );
+    let out = tring(&d).arg("test").output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("sound file not found"), "{err}");
+    assert!(err.contains("tring sounds"), "{err}");
+    assert!(err.contains("test event failed"), "{err}");
+    let text = stdout_of(&out);
+    assert!(!text.contains("you should have heard"), "{text}");
+}
+
+#[test]
+fn test_command_extracts_bundled_sounds_before_dispatching() {
+    let d = sandbox("test-extract");
+    let status = d.join("status.json");
+    write_config(
+        &d,
+        &format!(
+            "[[rule]]\non = \"done\"\ndo = [\"file:{}\"]\n",
+            fwd(&status)
+        ),
+    );
+    let out = tring(&d).arg("test").output().unwrap();
+    assert!(out.status.success(), "{:?}", out);
+    let text = stdout_of(&out);
+    assert!(text.contains("wrote sound"), "{text}");
+    assert!(text.contains("you should have heard/saw it"), "{text}");
+    assert!(status.is_file(), "done rule should have run");
+    for name in ["done.wav", "error.wav", "waiting.wav", "working.wav"] {
+        let p = d.join("config").join("sounds").join(name);
+        assert!(p.is_file(), "missing extracted sound {}", p.display());
+        assert!(fs::metadata(&p).unwrap().len() > 0, "empty sound {name}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn test_command_works_on_fresh_install_without_config() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let d = sandbox("test-fresh");
+    let bin = d.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let player = if cfg!(target_os = "macos") {
+        "afplay"
+    } else {
+        "pw-play"
+    };
+    let script = bin.join(player);
+    fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let out = tring(&d).env("PATH", &bin).arg("test").output().unwrap();
+    assert!(out.status.success(), "{:?}", out);
+    let text = stdout_of(&out);
+    assert!(text.contains("you should have heard/saw it"), "{text}");
+    assert!(d.join("config").join("sounds").join("done.wav").is_file());
+}
+
+#[test]
 fn invalid_channel_and_version_are_rejected_before_any_network_call() {
     let d = sandbox("update-bad-args");
     let bad_channel = tring(&d).args(["update", "nightly"]).output().unwrap();

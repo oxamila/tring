@@ -166,3 +166,115 @@ jobs:
               "${PRERELEASE_ARGS[@]}" \
               --verify-tag
           fi
+
+  publish-npm:
+    name: publish npm packages
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, release]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: tring-*
+          merge-multiple: true
+      - name: Verify tag and package versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          NPM_VERSION="$(node -e 'const fs = require("fs"); process.stdout.write(JSON.parse(fs.readFileSync("npm/package.json", "utf8")).version)')"
+          if [ "$VERSION" != "$NPM_VERSION" ]; then
+            echo "::error::npm/package.json version ($NPM_VERSION) does not match Cargo.toml ($VERSION)"
+            exit 1
+          fi
+          if [ "${GITHUB_REF_NAME}" != "v${VERSION}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match package version v${VERSION}"
+            exit 1
+          fi
+          BAD_OPTIONAL="$(grep -E '^    "@oxamila/tring-[^"]+": "[^"]+"' npm/package.json | grep -Ev "\": \"${VERSION}\",?$" || true)"
+          if [ -n "$BAD_OPTIONAL" ]; then
+            echo "::error::npm/package.json optionalDependencies must all match version ${VERSION}: ${BAD_OPTIONAL}"
+            exit 1
+          fi
+      - name: Stage npm platform packages from release archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          for triple in \
+            x86_64-unknown-linux-gnu \
+            aarch64-unknown-linux-gnu \
+            x86_64-apple-darwin \
+            aarch64-apple-darwin \
+            x86_64-pc-windows-msvc; do
+            release_dir="target/${triple}/release"
+            mkdir -p "$release_dir"
+            if [[ "$triple" == *windows* ]]; then
+              unzip -q "dist/tring-${VERSION}-${triple}.zip" -d "$release_dir"
+            else
+              tar -xzf "dist/tring-${VERSION}-${triple}.tar.gz" -C "$release_dir"
+            fi
+            node scripts/stage-npm.js --target "$triple"
+          done
+      - name: Verify Unix binaries are executable in the packed tarball
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMP_DIR="$(mktemp -d)"
+          for key in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
+            pkg_dir="npm/platforms/${key}"
+            bin="${pkg_dir}/bin/tring"
+            if [ ! -x "$bin" ]; then
+              echo "::error::${bin} is not executable"
+              exit 1
+            fi
+            (cd "$pkg_dir" && npm pack --silent --pack-destination "$TMP_DIR" >/dev/null)
+            tgz="$(ls "$TMP_DIR"/oxamila-tring-${key}-*.tgz)"
+            if ! tar -tvzf "$tgz" | grep -Eq '^-rwxr-xr-x .*package/bin/tring$'; then
+              echo "::error::${tgz} does not contain an executable package/bin/tring"
+              tar -tvzf "$tgz"
+              exit 1
+            fi
+            echo "${key}: mode $(stat -c %a "$bin") (verified in $(basename "$tgz"))"
+          done
+      - name: Publish npm packages
+        shell: bash
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "::error::NPM_TOKEN repository secret is not set"
+            exit 1
+          fi
+          VERSION="${GITHUB_REF_NAME#v}"
+          DIST_TAG=latest
+          case "$VERSION" in
+            *-alpha*) DIST_TAG=alpha ;;
+            *-beta*|*-rc*) DIST_TAG=beta ;;
+          esac
+          echo "Publishing @oxamila/tring* ${VERSION} with dist-tag ${DIST_TAG}"
+          for pkg_dir in npm/platforms/*; do
+            pkg_name="$(node -e 'const fs = require("fs"); process.stdout.write(JSON.parse(fs.readFileSync(process.argv[1], "utf8")).name)' "${pkg_dir}/package.json")"
+            if npm view "${pkg_name}@${VERSION}" version >/dev/null 2>&1; then
+              echo "already published: ${pkg_name}@${VERSION} (skipping)"
+            else
+              npm publish "${pkg_dir}" --access public --tag "${DIST_TAG}"
+            fi
+          done
+          if npm view "@oxamila/tring@${VERSION}" version >/dev/null 2>&1; then
+            echo "already published: @oxamila/tring@${VERSION} (skipping)"
+          else
+            (cd npm && npm publish --access public --tag "${DIST_TAG}")
+          fi
