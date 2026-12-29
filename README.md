@@ -352,12 +352,16 @@ Template variables in every value: `{agent}`, `{state}`, `{session}`, `{message}
 | `exec:<command>` | Runs a shell command with `TRING_*` env vars | The escape hatch: Telegram, Slack, Home Assistant, OBS, smart plugs, Stream Deck, anything. |
 | `osc:progress` | Terminal tab/taskbar progress via OSC `9;4` | Working = indeterminate, waiting = paused 100%, error = red 100%, done = cleared. Works in Windows Terminal, WezTerm, Ghostty. No-op unless stdout is a terminal. |
 | `osc:notify` | Terminal notification via OSC `777` | No-op unless stdout is a terminal. Use with `tring run` or `tring watch`. |
-| `webhook:<url>` | `POST` JSON event to any URL (`--features http`) | Payload: `{agent, session, state, message, duration_ms, ts, aggregate}`. 5 s timeout. |
-| `ntfy:<topic-or-url>` | Phone push via [ntfy](https://ntfy.sh) (`--features http`) | No account needed. `ntfy:<topic>` posts to `https://ntfy.sh/<topic>`; a full URL works for self-hosted. Treat the topic name like a password. |
+| `webhook:<url>` | `POST` JSON event to any URL (`--features http`) | Payload: `{agent, session, state, message, duration_ms, ts, aggregate}`. Synchronous with a 5 s timeout. |
+| `ntfy:<topic-or-url>` | Phone push via [ntfy](https://ntfy.sh) (`--features http`) | No account needed. `ntfy:<topic>` posts to `https://ntfy.sh/<topic>`; a full URL works for self-hosted. Treat the topic name like a password. Synchronous with a 5 s timeout. |
 | `serial:<port\|auto>:<payload>` | Writes payload to a serial port at 115200 (`--features serial`) | `auto` picks the first USB serial device. Use `\n` for a newline. No custom USB protocol or driver. |
 
-Deliberately **not** supported: raw 802.11 tricks (use HTTP/MQTT over your LAN), USB mass-storage
-emulation in the core (firmware job), and blocking network calls on the agent's critical path.
+`webhook:` and `ntfy:` run synchronously inside `tring event`, with a 5 s timeout per request.
+A slow endpoint can therefore delay a hook by up to 5 s; if your agent waits on hooks, point it at a
+fast local endpoint or run the network call yourself in the background via `exec:`.
+
+Deliberately **not** supported: raw 802.11 tricks (use HTTP/MQTT over your LAN) and USB mass-storage
+emulation in the core (firmware job).
 
 ### State model
 

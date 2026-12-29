@@ -347,6 +347,9 @@ fn run_shell(cmd: &str, ctx: &Ctx) -> Result<(), String> {
 }
 
 #[cfg(feature = "http")]
+const USER_AGENT: &str = concat!("tring/", env!("CARGO_PKG_VERSION"));
+
+#[cfg(feature = "http")]
 fn http_json(url: &str, ctx: &Ctx, dry: bool) -> Result<String, String> {
     let payload = serde_json::json!({
         "agent": ctx.ev.agent, "session": ctx.ev.session, "state": ctx.ev.state.as_str(),
@@ -359,7 +362,7 @@ fn http_json(url: &str, ctx: &Ctx, dry: bool) -> Result<String, String> {
     ureq::post(url)
         .timeout(std::time::Duration::from_secs(5))
         .set("Content-Type", "application/json")
-        .set("User-Agent", "tring/0.1")
+        .set("User-Agent", USER_AGENT)
         .send_string(&payload.to_string())
         .map_err(|e| format!("webhook {url}: {e}"))?;
     Ok(format!("webhook: {url}"))
@@ -390,7 +393,7 @@ fn ntfy(topic_or_url: &str, ctx: &Ctx, dry: bool) -> Result<String, String> {
     ureq::post(&url)
         .timeout(std::time::Duration::from_secs(5))
         .set("Title", &title)
-        .set("User-Agent", "tring/0.1")
+        .set("User-Agent", USER_AGENT)
         .send_string(&body)
         .map_err(|e| format!("ntfy {url}: {e}"))?;
     Ok(format!("ntfy: {url}"))
@@ -444,6 +447,12 @@ mod tests {
 
     fn sample_ctx<'a>(ev: &'a Event, agg: &'a Aggregate) -> Ctx<'a> {
         Ctx { ev, agg }
+    }
+
+    #[cfg(feature = "http")]
+    #[test]
+    fn user_agent_uses_package_version() {
+        assert_eq!(USER_AGENT, format!("tring/{}", env!("CARGO_PKG_VERSION")));
     }
 
     #[test]
