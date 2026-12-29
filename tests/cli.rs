@@ -1210,11 +1210,33 @@ fn init_snippets_cover_agents_and_report_unknown_targets() {
         .args(["init", "not-a-real-agent"])
         .output()
         .unwrap();
-    assert!(unknown.status.success());
-    assert!(stdout_of(&unknown).contains("Unknown target"));
+    assert!(!unknown.status.success());
+    assert!(String::from_utf8_lossy(&unknown.stderr).contains("Unknown target"));
     let list = tring(&d).args(["init"]).output().unwrap();
     assert!(list.status.success());
     assert!(stdout_of(&list).contains("tring init"));
+}
+
+#[test]
+fn init_apply_rejects_unknown_and_manual_only_targets_without_writing() {
+    let d = sandbox("init-apply-reject");
+    let config_dir = d.join("config");
+    let state_dir = d.join("state");
+    for target in ["not-a-real-agent", "aider", "windsurf", "vscode"] {
+        let out = home_tring(&d)
+            .args(["init", target, "--apply"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{target}: {}", stdout_of(&out));
+        assert!(!config_dir.join("config.toml").exists(), "{target}");
+        assert!(!config_dir.join("sounds").exists(), "{target}");
+        assert!(!state_dir.exists(), "{target}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            err.contains("Unknown target") || err.contains("--apply"),
+            "{target}: {err}"
+        );
+    }
 }
 
 #[test]

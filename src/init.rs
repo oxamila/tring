@@ -51,11 +51,83 @@ fn exe() -> String {
     }
 }
 
-pub fn print_snippet(target: &str) -> Result<String, String> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    Claude,
+    Codex,
+    Aider,
+    Gemini,
+    Qwen,
+    Cursor,
+    OpenCode,
+    Pi,
+    Droid,
+    Copilot,
+    Crush,
+    Windsurf,
+    VsCode,
+}
+
+impl Target {
+    pub fn parse(raw: &str) -> Option<Target> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "claude" | "claude-code" => Some(Target::Claude),
+            "codex" | "codex-cli" | "openai" => Some(Target::Codex),
+            "aider" => Some(Target::Aider),
+            "gemini" | "gemini-cli" => Some(Target::Gemini),
+            "qwen" | "qwen-code" => Some(Target::Qwen),
+            "cursor" | "cursor-agent" => Some(Target::Cursor),
+            "opencode" => Some(Target::OpenCode),
+            "pi" | "pi-coding-agent" | "pi-agent" => Some(Target::Pi),
+            "droid" | "factory" | "factory-droid" => Some(Target::Droid),
+            "copilot" | "github-copilot" | "copilot-cli" => Some(Target::Copilot),
+            "crush" => Some(Target::Crush),
+            "windsurf" => Some(Target::Windsurf),
+            "vscode" => Some(Target::VsCode),
+            _ => None,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Target::Claude => "claude",
+            Target::Codex => "codex",
+            Target::Aider => "aider",
+            Target::Gemini => "gemini",
+            Target::Qwen => "qwen",
+            Target::Cursor => "cursor",
+            Target::OpenCode => "opencode",
+            Target::Pi => "pi",
+            Target::Droid => "droid",
+            Target::Copilot => "copilot",
+            Target::Crush => "crush",
+            Target::Windsurf => "windsurf",
+            Target::VsCode => "vscode",
+        }
+    }
+
+    fn supports_apply(self) -> bool {
+        !matches!(self, Target::Aider | Target::Windsurf | Target::VsCode)
+    }
+}
+
+/// Refuse `--apply` for targets that only have manual snippet setup.
+pub fn check_apply(target: Target) -> Result<(), String> {
+    if target.supports_apply() {
+        Ok(())
+    } else {
+        Err(format!(
+            "`{}` has no automatic `--apply` setup; run `tring init {}` for manual integration steps",
+            target.label(),
+            target.label()
+        ))
+    }
+}
+
+pub fn snippet(target: Target) -> String {
     let e = exe();
-    let t = target.to_ascii_lowercase();
-    let out = match t.as_str() {
-        "claude" | "claude-code" => format!(
+    match target {
+        Target::Claude => format!(
             r#"Claude Code — hooks in ~/.claude/settings.json
 
   {e} init claude --apply
@@ -72,7 +144,7 @@ will merge these entries (existing hooks are kept; a .bak backup is written):
 --from-stdin reads Claude's hook JSON on stdin and uses its session_id as the session.
 StopFailure covers quota/API errors that skip Stop; SessionEnd clears the session state."#
         ),
-        "codex" | "codex-cli" | "openai" => format!(
+        Target::Codex => format!(
             r#"Codex CLI — install lifecycle hooks (recommended):
 
   {e} init codex --apply
@@ -91,7 +163,7 @@ Minimal alternative in ~/.codex/config.toml (done only):
 Wrapper for a one-off run:
   {e} run --agent codex -- codex exec "fix the failing tests""#
         ),
-        "aider" => format!(
+        Target::Aider => format!(
             r#"Aider — pass the flag or put it in ~/.aider.conf.yml:
 
   aider --notifications-command "{e} event done --agent aider"
@@ -100,7 +172,7 @@ Or wrap any run (reports working + done/error with exit code):
 
   {e} run --agent aider -- aider"#
         ),
-        "gemini" | "gemini-cli" => format!(
+        Target::Gemini => format!(
             r#"Gemini CLI — install lifecycle hooks:
 
   {e} init gemini --apply
@@ -116,7 +188,7 @@ Restart Gemini CLI or reload hooks to pick up the changes.
 Zero-config alternative that always works:
   {e} run --agent gemini -- gemini"#
         ),
-        "qwen" | "qwen-code" => format!(
+        Target::Qwen => format!(
             r#"Qwen Code — install lifecycle hooks:
 
   {e} init qwen --apply
@@ -133,7 +205,7 @@ Restart Qwen Code or reload its hooks to pick up the changes.
 Wrapper alternative:
   {e} run --agent qwen -- qwen"#
         ),
-        "droid" | "factory" | "factory-droid" => format!(
+        Target::Droid => format!(
             r#"Droid (Factory) — install lifecycle hooks:
 
   {e} init droid --apply
@@ -149,7 +221,7 @@ Restart Droid to load the new hooks.
 Wrapper alternative:
   {e} run --agent droid -- droid"#
         ),
-        "cursor" | "cursor-agent" => format!(
+        Target::Cursor => format!(
             r#"Cursor — install Agent hooks:
 
   {e} init cursor --apply
@@ -163,7 +235,7 @@ Cursor reloads hooks.json automatically. Manual events or the wrapper also work:
   {e} event done    --agent cursor
   {e} run --agent cursor -- <cursor agent command>"#
         ),
-        "copilot" | "github-copilot" | "copilot-cli" => format!(
+        Target::Copilot => format!(
             r#"GitHub Copilot CLI — install user hooks:
 
   {e} init copilot --apply
@@ -175,7 +247,7 @@ writes $COPILOT_HOME/hooks/tring.json (default ~/.copilot/hooks/tring.json) and 
 Restart GitHub Copilot CLI to load the user hooks. This target is for the GitHub
 Copilot CLI, not the Microsoft 365 Copilot desktop/web app."#
         ),
-        "crush" => format!(
+        Target::Crush => format!(
             r#"Crush — install hooks in the global crushrc:
 
   {e} init crush --apply
@@ -192,8 +264,10 @@ Restart Crush to load the hooks.
 Wrapper alternative:
   {e} run --agent crush -- crush"#
         ),
-        "windsurf" | "vscode" => format!(
-            r#"{target} — IDE agents are best handled with the zero-config wrapper unless your version
+        Target::Windsurf | Target::VsCode => {
+            let t = target.label();
+            format!(
+                r#"{t} — IDE agents are best handled with the zero-config wrapper unless your version
 has hooks/notify settings you can point at these commands:
 
   {e} event working --agent {t}
@@ -206,8 +280,9 @@ Wrapper:
 
 Or poll the process table without touching the agent:
   {e} watch"#
-        ),
-        "opencode" => format!(
+            )
+        }
+        Target::OpenCode => format!(
             r#"OpenCode (V2) — install the bundled server plugin:
 
   {e} init opencode --apply
@@ -236,7 +311,7 @@ Manual alternative — call tring from anything:
 Wrapper (no plugin needed):
   {e} run --agent opencode -- opencode"#
         ),
-        "pi" | "pi-coding-agent" | "pi-agent" => format!(
+        Target::Pi => format!(
             r#"Pi coding agent — install the bundled extension:
 
   {e} init pi --apply
@@ -259,8 +334,13 @@ Manual alternative — call tring from any hook or script:
 Wrapper (no extension needed):
   {e} run --agent pi -- pi"#
         ),
-        _ => format!(
-            r#"Unknown target `{target}`. Known targets: claude, codex, aider, gemini, qwen, cursor, opencode, pi, droid, copilot, crush.
+    }
+}
+
+pub fn unknown_target_message(target: &str) -> String {
+    let e = exe();
+    format!(
+        r#"Unknown target `{target}`. Known targets: claude, codex, aider, gemini, qwen, cursor, opencode, pi, droid, copilot, crush.
 
 Any agent that can run a shell command at lifecycle points works. Use:
 
@@ -272,9 +352,7 @@ Any agent that can run a shell command at lifecycle points works. Use:
 Or wrap the process (no agent support needed at all):
 
   {e} run --agent myagent -- myagent [args...]"#
-        ),
-    };
-    Ok(out)
+    )
 }
 
 fn backup_path(path: &Path) -> PathBuf {
@@ -1024,6 +1102,25 @@ pub fn apply_claude() -> Result<String, String> {
     ))
 }
 
+/// Write assets and install hooks/plugins for targets that support automatic setup.
+pub fn apply(target: Target) -> Result<String, String> {
+    match target {
+        Target::Claude => apply_claude(),
+        Target::Codex => apply_codex(),
+        Target::Gemini => apply_gemini(),
+        Target::Qwen => apply_qwen(),
+        Target::Cursor => apply_cursor(),
+        Target::OpenCode => apply_opencode(),
+        Target::Pi => apply_pi(),
+        Target::Droid => apply_droid(),
+        Target::Copilot => apply_copilot(),
+        Target::Crush => apply_crush(),
+        Target::Aider | Target::Windsurf | Target::VsCode => {
+            check_apply(target).map(|()| String::new())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1041,22 +1138,41 @@ mod tests {
 
     #[test]
     fn snippets_cover_known_targets_and_explain_unknown() {
-        for target in [
+        for raw in [
             "claude", "codex", "aider", "gemini", "qwen", "cursor", "opencode", "pi", "droid",
-            "copilot", "crush",
+            "copilot", "crush", "windsurf", "vscode",
         ] {
-            let snippet = print_snippet(target).unwrap();
+            let target = Target::parse(raw).unwrap_or_else(|| panic!("{raw} should parse"));
+            let snippet = snippet(target);
             assert!(
                 snippet.contains("init") || snippet.contains("run --agent"),
-                "{target}: {snippet}"
+                "{raw}: {snippet}"
             );
-            assert!(!snippet.contains("Unknown target"), "{target}: {snippet}");
+            assert!(!snippet.contains("Unknown target"), "{raw}: {snippet}");
         }
-        let aliases = print_snippet("CLAUDE-CODE").unwrap();
+        let aliases = snippet(Target::parse("CLAUDE-CODE").unwrap());
         assert!(aliases.contains("Claude Code"));
-        let cobalt = print_snippet("not-a-real-agent").unwrap();
+        assert!(Target::parse("not-a-real-agent").is_none());
+        let cobalt = unknown_target_message("not-a-real-agent");
         assert!(cobalt.contains("Unknown target `not-a-real-agent`"));
         assert!(cobalt.contains("claude, codex, aider"));
+    }
+
+    #[test]
+    fn apply_support_is_limited_to_targets_with_automatic_setup() {
+        for raw in [
+            "claude", "codex", "gemini", "qwen", "cursor", "opencode", "pi", "droid", "copilot",
+            "crush",
+        ] {
+            let target = Target::parse(raw).unwrap();
+            assert!(check_apply(target).is_ok(), "{raw}");
+        }
+        for raw in ["aider", "windsurf", "vscode"] {
+            let target = Target::parse(raw).unwrap();
+            let err = check_apply(target).unwrap_err();
+            assert!(err.contains(raw), "{err}");
+            assert!(err.contains("--apply"), "{err}");
+        }
     }
 
     #[test]
