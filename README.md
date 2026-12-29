@@ -30,7 +30,7 @@ agent hook ──► tring event done ──► rules ──┬─► sound:chim
   per-session JSON files with a staleness TTL; aggregate state is computed on read. Nothing stays
   resident when you are not coding.
 - **No audio or notification libraries.** Windows uses `winmm` (10 lines of FFI), macOS uses
-  `afplay`/`osascript`, Linux uses `pw-play`/`paplay`/`aplay` and `notify-send`. The core binary
+  `afplay`/`osascript`, Linux uses `pw-play`/`paplay`/`aplay`/`ffplay` and `notify-send`. The core binary
   stays well under 1 MB and builds without ALSA or cgo pain.
 - **Agent-neutral.** Use hooks where the agent has them, a process wrapper where it does not, or
   `tring watch` where you do not want to configure anything. `tring run -- <any command>` works
@@ -235,7 +235,7 @@ they exist.
 | `tring test` | Sample `done` event; extracts bundled sounds on first run and exits non-zero if an output fails. |
 | `tring init [target] [--apply]` | Print or install integration snippets and configuration. |
 | `tring doctor` | Environment and config check. |
-| `tring sounds` | Re-extract bundled chimes. |
+| `tring sounds` | Extract any missing bundled chimes (existing files are kept). |
 | `tring -v`, `tring version` | Show version, target, install method and update status. `-V`/`--version` stay a one-line version. |
 | `tring update [stable\|beta\|alpha] [--version X] [--check] [--json]` | Print the manual upgrade command for a newer release. Never downloads or replaces the binary. |
 | `tring uninstall [--dry-run] [--yes]` | Stop tring background processes and remove tring config, state, sounds, startup entry, and installed agent hooks/plugins while keeping unrelated files. Prints the command to remove the binary itself. |

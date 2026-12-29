@@ -340,7 +340,7 @@ Wrapper (no extension needed):
 pub fn unknown_target_message(target: &str) -> String {
     let e = exe();
     format!(
-        r#"Unknown target `{target}`. Known targets: claude, codex, aider, gemini, qwen, cursor, opencode, pi, droid, copilot, crush.
+        r#"Unknown target `{target}`. Known targets: claude, codex, aider, gemini, qwen, cursor, opencode, pi, droid, copilot, crush, windsurf, vscode.
 
 Any agent that can run a shell command at lifecycle points works. Use:
 
@@ -1192,6 +1192,7 @@ mod tests {
         let cobalt = unknown_target_message("not-a-real-agent");
         assert!(cobalt.contains("Unknown target `not-a-real-agent`"));
         assert!(cobalt.contains("claude, codex, aider"));
+        assert!(cobalt.contains("windsurf, vscode"), "{cobalt}");
     }
 
     #[test]

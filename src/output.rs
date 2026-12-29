@@ -173,7 +173,8 @@ fn play_sound(path: &Path) -> Result<(), String> {
             vec!["-nodisp", "-autoexit", "-loglevel", "quiet", p.as_str()],
         ),
     ];
-    let mut last_err = String::from("no audio player found (install pw-play, paplay or aplay)");
+    let mut last_err =
+        String::from("no audio player found (install pw-play, paplay, aplay or ffplay)");
     for (bin, args) in candidates {
         match Command::new(bin)
             .args(&args)

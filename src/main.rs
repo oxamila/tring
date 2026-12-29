@@ -109,7 +109,7 @@ enum Cmd {
     },
     /// Print integration snippets, or `--apply` to write config/sounds and patch the agent.
     Init {
-        /// claude | codex | aider | gemini | qwen | cursor | opencode | pi | droid | copilot | crush
+        /// claude | codex | aider | gemini | qwen | cursor | opencode | pi | droid | copilot | crush | windsurf | vscode
         target: Option<String>,
         /// Write config + bundled sounds, and patch the target's config file.
         #[arg(long)]
@@ -117,7 +117,7 @@ enum Cmd {
     },
     /// Check config, sounds, state dir and platform tools.
     Doctor,
-    /// Re-extract the bundled chime files into the config dir.
+    /// Extract any missing bundled chime files into the config dir.
     Sounds,
     /// Show status dots near the bottom-right of the desktop while sessions are active.
     Overlay {
@@ -461,7 +461,7 @@ fn cmd_init(target: Option<String>, apply: bool) -> Result<i32, String> {
                      tring init --apply codex | gemini | qwen | droid | cursor | copilot | crush\n  \
                                                    write config + sounds, install native hooks\n  \
                      tring init claude             print the snippet only\n  \
-                     tring init codex | aider | gemini | qwen | cursor | opencode | pi | droid | copilot | crush\n\n\
+                     tring init codex | aider | gemini | qwen | cursor | opencode | pi | droid | copilot | crush | windsurf | vscode\n\n\
                      Outputs available in config.toml: sound, notify, file, exec, osc, webhook, ntfy, serial.\n\
                      Stuck overlay dot? Run `tring clear` to remove recorded session state."
                 );
