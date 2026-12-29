@@ -16,9 +16,15 @@
 
 ```text
 cargo fmt --all -- --check
-cargo clippy --all-targets --features http,serial,overlay -- -D warnings
-cargo test --release --features http,serial,overlay
+cargo clippy --all-targets -- -D warnings
+cargo clippy --all-targets --features http,serial,overlay,tray,update -- -D warnings
+cargo test --release --features http,serial,overlay,tray,update
 cargo test --release
+
+# When touching npm/ or scripts/
+npm ci
+npm run typecheck
+npm run build
 ```
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) for the full contributor workflow and review rules.

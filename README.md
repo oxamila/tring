@@ -491,8 +491,10 @@ opening a PR. Releases are cut from `v*` tags — see [docs/DISTRIBUTION.md](doc
 
 ```bash
 cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
 cargo clippy --all-targets --features http,serial,overlay,tray,update -- -D warnings
 cargo test --release --features http,serial,overlay,tray,update
+cargo test --release
 
 # When touching npm/ or scripts/
 npm ci
