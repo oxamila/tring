@@ -291,8 +291,29 @@ fn backup(path: &Path) -> PathBuf {
     bak
 }
 
+/// True only for commands looking like a tring hook, not for any command that mentions the word.
+pub(crate) fn is_tring_command(command: &str) -> bool {
+    if !command.contains("tring") || !command.contains("--from-stdin") {
+        return false;
+    }
+    command.contains(" event ") || command.contains(" clear ")
+}
+
 fn already_wired(v: &Value) -> bool {
-    v.to_string().contains("tring")
+    fn walk(value: &Value) -> bool {
+        match value {
+            Value::String(text) => is_tring_command(text),
+            Value::Array(items) => items.iter().any(walk),
+            Value::Object(map) => {
+                if let Some(command) = map.get("command").and_then(Value::as_str) {
+                    return is_tring_command(command);
+                }
+                map.values().any(walk)
+            }
+            _ => false,
+        }
+    }
+    walk(v)
 }
 
 fn hook_entry(cmd: String) -> Value {
@@ -1009,15 +1030,22 @@ mod tests {
     fn ensure_hook_is_idempotent_and_preserves_other_events() {
         let mut hooks =
             json!({ "Stop": [ { "hooks": [ { "type": "command", "command": "other" } ] } ] });
-        ensure_hook(&mut hooks, "UserPromptSubmit", "tring event working".into());
-        ensure_hook(&mut hooks, "UserPromptSubmit", "tring event working".into());
+        let working = "/bin/tring event working --from-stdin";
+        let done = "/bin/tring event done --from-stdin";
+        ensure_hook(&mut hooks, "UserPromptSubmit", working.into());
+        ensure_hook(&mut hooks, "UserPromptSubmit", working.into());
         assert_eq!(hooks["UserPromptSubmit"].as_array().unwrap().len(), 1);
         assert_eq!(hooks["Stop"].as_array().unwrap().len(), 1);
-        ensure_hook(&mut hooks, "Stop", "tring event done".into());
+        ensure_hook(&mut hooks, "Stop", done.into());
         assert_eq!(hooks["Stop"].as_array().unwrap().len(), 2);
         // Once the event contains a tring hook, another attempt is a no-op.
-        ensure_hook(&mut hooks, "Stop", "tring event done".into());
+        ensure_hook(&mut hooks, "Stop", done.into());
         assert_eq!(hooks["Stop"].as_array().unwrap().len(), 2);
+        // A user command that merely mentions "tring" must not suppress the real hook.
+        let mut decoy =
+            json!({ "Stop": [ { "hooks": [ { "type": "command", "command": "echo tring" } ] } ] });
+        ensure_hook(&mut decoy, "Stop", done.into());
+        assert_eq!(decoy["Stop"].as_array().unwrap().len(), 2);
     }
 
     #[test]
@@ -1026,8 +1054,8 @@ mod tests {
         let path = dir.join("hooks.json");
         fs::write(&path, r#"{"keep":true,"hooks":{"Stop":[]}}"#).unwrap();
         let events = vec![
-            ("Stop", "tring event done".to_string()),
-            ("Start", "tring event working".to_string()),
+            ("Stop", "tring event done --from-stdin".to_string()),
+            ("Start", "tring event working --from-stdin".to_string()),
         ];
         apply_nested_hooks(&path, &events).unwrap();
         let root: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
@@ -1042,14 +1070,17 @@ mod tests {
     fn flat_hooks_add_version_and_type_when_requested() {
         let dir = temp_dir("flat");
         let path = dir.join("hooks.json");
-        let events = vec![("beforeSubmitPrompt", "tring event working".to_string())];
+        let events = vec![(
+            "beforeSubmitPrompt",
+            "tring event working --from-stdin".to_string(),
+        )];
         apply_flat_hooks(&path, true, true, &events).unwrap();
         let root: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(root["version"], 1);
         assert_eq!(root["hooks"]["beforeSubmitPrompt"][0]["type"], "command");
         assert_eq!(
             root["hooks"]["beforeSubmitPrompt"][0]["command"],
-            "tring event working"
+            "tring event working --from-stdin"
         );
         apply_flat_hooks(&path, false, false, &events).unwrap();
         let root: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();

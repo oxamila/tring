@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use crate::init::is_tring_command;
 use crate::install;
 use crate::paths;
 use crate::startup;
@@ -342,14 +343,6 @@ fn hook_command(value: &Value) -> Option<&str> {
         .get("command")
         .and_then(Value::as_str)
         .or_else(|| value.as_str())
-}
-
-/// True only for commands looking like a tring hook, not for any command that mentions the word.
-fn is_tring_command(command: &str) -> bool {
-    if !command.contains("tring") || !command.contains("--from-stdin") {
-        return false;
-    }
-    command.contains(" event ") || command.contains(" clear ")
 }
 
 fn hook_is_tring(value: &Value) -> bool {
