@@ -102,6 +102,17 @@ fn debounce_skips_repeated_state_but_not_new_state() {
         status.exists(),
         "other sessions are not debounced by this one"
     );
+    // The same session id under a different agent is a separate session.
+    fs::remove_file(&status).unwrap();
+    let out = tring(&d)
+        .args(["event", "error", "--agent", "b", "--session", "s"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(
+        status.exists(),
+        "different agents with the same session id must not share debounce state"
+    );
 }
 
 #[test]
@@ -354,6 +365,50 @@ fn clear_removes_matching_session_state() {
     let v: serde_json::Value = serde_json::from_str(&stdout_of(&st)).unwrap();
     assert_eq!(v["state"], "idle");
     assert!(v["sessions"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn session_state_is_keyed_by_agent_and_raw_session_id() {
+    let d = sandbox("session-key");
+    write_config(&d, "[general]\n");
+    for (agent, session, state) in [
+        ("claude", "shared", "working"),
+        ("codex", "shared", "waiting"),
+        ("claude", "a/b", "done"),
+        ("claude", "a_b", "error"),
+    ] {
+        let out = tring(&d)
+            .args(["event", state, "--agent", agent, "--session", session])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+    }
+    let st = tring(&d).args(["status", "--json"]).output().unwrap();
+    let v: serde_json::Value = serde_json::from_str(&stdout_of(&st)).unwrap();
+    assert_eq!(v["sessions"].as_array().unwrap().len(), 4, "{v}");
+
+    let out = tring(&d)
+        .args(["clear", "--agent", "claude", "--session", "shared"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(
+        stdout_of(&out).contains("cleared 1 session"),
+        "{}",
+        stdout_of(&out)
+    );
+    let st = tring(&d).args(["status", "--json"]).output().unwrap();
+    let v: serde_json::Value = serde_json::from_str(&stdout_of(&st)).unwrap();
+    assert_eq!(v["sessions"].as_array().unwrap().len(), 3, "{v}");
+
+    let out = tring(&d)
+        .args(["clear", "--session", "shared"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let st = tring(&d).args(["status", "--json"]).output().unwrap();
+    let v: serde_json::Value = serde_json::from_str(&stdout_of(&st)).unwrap();
+    assert_eq!(v["sessions"].as_array().unwrap().len(), 2, "{v}");
 }
 
 #[test]

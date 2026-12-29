@@ -579,7 +579,7 @@ fn emit(ev: Event, dry_run: bool, force: bool) -> Result<EmitOutcome, String> {
     // Debounce: a repeated identical state within the window is recorded (so the session's
     // timestamp stays fresh) but does not re-run rules. Wrapper/test/watch transitions pass force.
     if !dry_run && !force {
-        if let Some((prev_state, prev_ms)) = event::last_state(&ev.session) {
+        if let Some((prev_state, prev_ms)) = event::last_state(&ev.agent, &ev.session) {
             let elapsed = (event::now_millis() as u64).saturating_sub(prev_ms);
             if prev_state == ev.state && elapsed < cfg.general.debounce_ms {
                 event::record(&ev);
