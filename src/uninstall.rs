@@ -217,6 +217,9 @@ const STATE_FILES: &[&str] = &[
     "tray.pid",
 ];
 
+/// Files tring may write into its config dir (for example `file:{config}/status.json`).
+const CONFIG_FILES: &[&str] = &["status.json"];
+
 fn plan_file(plan: &mut Plan, path: &Path) {
     if path.exists() {
         plan.steps.push(Step {
@@ -238,6 +241,9 @@ fn plan_tring_data(plan: &mut Plan, layout: &Layout) {
         plan_file(plan, &PathBuf::from(backup));
     }
     if config_safe {
+        for name in CONFIG_FILES {
+            plan_file(plan, &layout.config_dir.join(name));
+        }
         if layout.sounds_dir.exists() {
             plan.steps.push(Step {
                 description: format!("remove sounds directory {}", layout.sounds_dir.display()),
@@ -1509,11 +1515,33 @@ mod tests {
     }
 
     #[test]
+    fn generated_config_status_file_is_removed_and_config_dir_emptied() {
+        let root = temp_root("config-status");
+        let layout = test_layout(&root);
+        write(&layout.config_file, "[general]\n");
+        write(&layout.sounds_dir.join("done.wav"), "x");
+        write(
+            &layout.config_dir.join("status.json"),
+            r#"{"state":"done","updated_at":1}"#,
+        );
+        let plan = build_plan(&layout, &[], false);
+        for step in &plan.steps {
+            apply_action(&step.action, &layout).unwrap_or_else(|e| panic!("{step:?}: {e}"));
+        }
+        assert!(!layout.config_dir.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn unrelated_files_in_config_and_state_dirs_are_preserved() {
         let root = temp_root("unrelated");
         let layout = test_layout(&root);
         write(&layout.config_dir.join("config.toml"), "[general]\n");
         write(&layout.sounds_dir.join("done.wav"), "x");
+        write(
+            &layout.config_dir.join("status.json"),
+            r#"{"state":"done"}"#,
+        );
         write(&layout.config_dir.join("notes.txt"), "mine");
         write(&layout.state_dir.join("sessions").join("a.json"), "{}");
         write(&layout.state_dir.join("tring.log"), "log");
@@ -1525,10 +1553,12 @@ mod tests {
         }
         assert!(!layout.config_file.exists());
         assert!(!layout.sounds_dir.exists());
+        assert!(!layout.config_dir.join("status.json").exists());
         assert_eq!(
             fs::read_to_string(layout.config_dir.join("notes.txt")).unwrap(),
             "mine"
         );
+        assert!(layout.config_dir.exists());
         assert!(!layout.state_dir.join("sessions").exists());
         assert!(!layout.state_dir.join("tring.log").exists());
         assert!(!layout.state_dir.join("tray.lock").exists());
