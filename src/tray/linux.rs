@@ -19,8 +19,10 @@ impl LinuxTray {
     fn trigger(&mut self, id: &str) {
         match handle_action(id) {
             Outcome::Quit => {
-                if let Some(handle) = self.handle.lock().ok().and_then(|slot| slot.clone()) {
-                    handle.shutdown();
+                if let Ok(slot) = self.handle.lock() {
+                    if let Some(handle) = slot.as_ref() {
+                        handle.shutdown();
+                    }
                 }
             }
             Outcome::Changed => self.settings = Settings::load(),
