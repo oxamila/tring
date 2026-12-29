@@ -2,7 +2,7 @@
 //! No WebView or Tauri runtime is involved.
 
 #[cfg(windows)]
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tray_icon::menu::accelerator::Accelerator;
 use tray_icon::menu::{
@@ -11,6 +11,106 @@ use tray_icon::menu::{
 use tray_icon::{Icon, TrayIconBuilder};
 
 use super::{handle_action, icon_rgba, menu_model, MenuNode, Outcome, Settings, ICON_SIZE};
+
+/// Fixed notification-area identity. Windows stores the user's "always show" choice per GUID,
+/// so it survives binary updates instead of resetting every version.
+const TRAY_GUID: u128 = 0x7a3d_2c1b_9e4f_4a6d_b8c2_5e9f_0a1d_3b7c;
+
+#[cfg(windows)]
+mod win {
+    use std::ffi::c_void;
+    use std::sync::OnceLock;
+
+    use super::TRAY_GUID;
+
+    const NIF_GUID: u32 = 0x20;
+    const NIM_MODIFY: u32 = 0x1;
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Guid {
+        data1: u32,
+        data2: u16,
+        data3: u16,
+        data4: [u8; 8],
+    }
+
+    impl Guid {
+        const fn from_u128(uuid: u128) -> Self {
+            Guid {
+                data1: (uuid >> 96) as u32,
+                data2: (uuid >> 80 & 0xffff) as u16,
+                data3: (uuid >> 64 & 0xffff) as u16,
+                data4: (uuid as u64).to_be_bytes(),
+            }
+        }
+    }
+
+    #[cfg_attr(target_arch = "x86", repr(C, packed(1)))]
+    #[cfg_attr(not(target_arch = "x86"), repr(C))]
+    struct NotifyIconDataW {
+        cb_size: u32,
+        hwnd: *mut c_void,
+        u_id: u32,
+        u_flags: u32,
+        u_callback_message: u32,
+        h_icon: *mut c_void,
+        sz_tip: [u16; 128],
+        dw_state: u32,
+        dw_state_mask: u32,
+        sz_info: [u16; 256],
+        version: u32,
+        sz_info_title: [u16; 64],
+        dw_info_flags: u32,
+        guid_item: Guid,
+        h_balloon_icon: *mut c_void,
+    }
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn Shell_NotifyIconW(message: u32, data: *const NotifyIconDataW) -> i32;
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn RegisterWindowMessageW(name: *const u16) -> u32;
+        fn PostMessageW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> i32;
+    }
+
+    fn wide(value: &str) -> Vec<u16> {
+        value.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    /// True when Explorer still knows about our notification-area icon. Hidden overflow icons
+    /// count as present; `Shell_NotifyIconGetRect` cannot be used because it fails for them.
+    pub fn icon_present(hwnd: *mut c_void) -> bool {
+        // SAFETY: all-zero is a valid base value for NOTIFYICONDATAW.
+        let mut nid: NotifyIconDataW = unsafe { std::mem::zeroed() };
+        nid.cb_size = std::mem::size_of::<NotifyIconDataW>() as u32;
+        nid.hwnd = hwnd;
+        nid.u_flags = NIF_GUID;
+        nid.guid_item = Guid::from_u128(TRAY_GUID);
+        // SAFETY: nid is fully initialized and only read for this call.
+        unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) != 0 }
+    }
+
+    /// Ask `tray-icon`'s hidden window to re-register the icon. Its message handler runs the
+    /// same remove-then-add path as a real Explorer restart.
+    pub fn request_reconcile(hwnd: *mut c_void) {
+        static TASKBAR_CREATED: OnceLock<u32> = OnceLock::new();
+        let message = *TASKBAR_CREATED.get_or_init(|| {
+            let name = wide("TaskbarCreated");
+            // SAFETY: name is NUL-terminated for the duration of the call.
+            unsafe { RegisterWindowMessageW(name.as_ptr()) }
+        });
+        if message != 0 {
+            // SAFETY: hwnd is owned by the live tray icon on this thread.
+            unsafe {
+                PostMessageW(hwnd, message, 0, 0);
+            }
+        }
+    }
+}
 
 trait MenuAppend {
     fn add_item(&self, item: &dyn IsMenuItem) -> Result<(), String>;
@@ -161,6 +261,8 @@ pub fn run() -> Result<i32, String> {
         .map_err(|e| format!("cannot build tray icon: {e}"))?;
     let tray = TrayIconBuilder::new()
         .with_id("tring-tray")
+        .with_guid(TRAY_GUID)
+        .with_autosave_name("tring")
         .with_tooltip("tring quick settings")
         .with_icon(icon)
         .with_menu(Box::new(menu))
@@ -168,9 +270,24 @@ pub fn run() -> Result<i32, String> {
         .build()
         .map_err(|e| format!("cannot create tray icon: {e}"))?;
 
+    // `tray-icon` keeps its hidden window alive when Explorer is not ready yet, but only retries
+    // when the TaskbarCreated broadcast arrives. That broadcast can be missed if the tray starts
+    // during login, so probe the icon and ask for a re-register until it is really there.
+    #[cfg(windows)]
+    let tray_hwnd = tray.window_handle();
+    #[cfg(windows)]
+    let mut next_icon_check = Instant::now();
+
     let mut quit = false;
     while !quit {
         pump_platform(&platform);
+        #[cfg(windows)]
+        if Instant::now() >= next_icon_check {
+            if !win::icon_present(tray_hwnd) {
+                win::request_reconcile(tray_hwnd);
+            }
+            next_icon_check = Instant::now() + Duration::from_secs(1);
+        }
         while let Ok(event) = MenuEvent::receiver().try_recv() {
             let id = event.id().0.clone();
             match handle_action(&id) {

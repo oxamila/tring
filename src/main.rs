@@ -1,3 +1,5 @@
+#[cfg(any(feature = "tray", feature = "overlay"))]
+mod background;
 mod config;
 mod event;
 mod init;
@@ -5,7 +7,9 @@ mod install;
 mod output;
 mod overlay;
 mod paths;
+mod startup;
 mod tray;
+mod uninstall;
 mod update;
 mod watch;
 
@@ -129,6 +133,15 @@ enum Cmd {
         /// Remove the login startup entry, then exit.
         #[arg(long, conflicts_with = "install_startup")]
         uninstall_startup: bool,
+    },
+    /// Remove tring config, hooks, startup entry and background processes.
+    Uninstall {
+        /// Show what would be removed without changing anything.
+        #[arg(long)]
+        dry_run: bool,
+        /// Skip the confirmation prompt.
+        #[arg(long, short = 'y', alias = "force")]
+        yes: bool,
     },
     /// Print version, install method and update status.
     Version,
@@ -385,6 +398,7 @@ fn run(cli: Cli) -> Result<i32, String> {
                 tray::run()
             }
         }
+        Cmd::Uninstall { dry_run, yes } => uninstall::run(dry_run, yes),
         Cmd::Version => update::cmd_version(),
         Cmd::Update {
             channel,

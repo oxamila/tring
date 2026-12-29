@@ -9,8 +9,6 @@
 mod desktop;
 #[cfg(all(feature = "tray", all(unix, not(target_os = "macos"))))]
 mod linux;
-#[cfg(feature = "tray")]
-mod startup;
 
 pub fn backend_label() -> &'static str {
     #[cfg(not(feature = "tray"))]
@@ -57,14 +55,25 @@ fn run_platform() -> Result<i32, String> {
 
 /// Run the tray/menu-bar loop until the user picks Quit.
 pub fn run() -> Result<i32, String> {
-    run_platform()
+    #[cfg(feature = "tray")]
+    {
+        let Some(_instance) = crate::background::Instance::acquire("tray.lock", "tray.pid")? else {
+            eprintln!("tring: tray already running");
+            return Ok(0);
+        };
+        run_platform()
+    }
+    #[cfg(not(feature = "tray"))]
+    {
+        run_platform()
+    }
 }
 
 /// Whether `tring tray` is registered to start at login. `None` when the feature is not built.
 pub fn startup_enabled() -> Option<bool> {
     #[cfg(feature = "tray")]
     {
-        Some(startup::is_enabled())
+        Some(crate::startup::is_enabled())
     }
     #[cfg(not(feature = "tray"))]
     {
@@ -76,7 +85,7 @@ pub fn startup_enabled() -> Option<bool> {
 pub fn enable_startup() -> Result<String, String> {
     #[cfg(feature = "tray")]
     {
-        startup::enable()?;
+        crate::startup::enable()?;
         Ok("tray will start at login".to_string())
     }
     #[cfg(not(feature = "tray"))]
@@ -89,7 +98,7 @@ pub fn enable_startup() -> Result<String, String> {
 pub fn disable_startup() -> Result<String, String> {
     #[cfg(feature = "tray")]
     {
-        startup::disable()?;
+        crate::startup::disable()?;
         Ok("tray will no longer start at login".to_string())
     }
     #[cfg(not(feature = "tray"))]
@@ -155,7 +164,7 @@ impl Settings {
                 done_hold_ms: c.overlay.done_hold_ms,
                 stale_after_secs: c.general.stale_after_secs,
                 debounce_ms: c.general.debounce_ms,
-                start_at_login: startup::is_enabled(),
+                start_at_login: crate::startup::is_enabled(),
             },
             Err(_) => Settings::default(),
         }
@@ -437,11 +446,11 @@ pub fn handle_action(id: &str) -> Outcome {
             Outcome::None
         }
         "start_at_login" => {
-            let enabled = startup::is_enabled();
+            let enabled = crate::startup::is_enabled();
             let result = if enabled {
-                startup::disable()
+                crate::startup::disable()
             } else {
-                startup::enable()
+                crate::startup::enable()
             };
             changed(result)
         }

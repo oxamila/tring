@@ -58,7 +58,7 @@ Archives: `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-apple
 
 ### From source
 
-Rust 1.75 or newer. On Linux, building `serial`/`tray` needs `pkg-config`, `libudev-dev` and
+Rust 1.92 or newer. On Linux, building `serial`/`tray` needs `pkg-config`, `libudev-dev` and
 `libdbus-1-dev` (libdbus is linked statically, so the resulting binary has no libdbus runtime
 dependency):
 
@@ -238,6 +238,7 @@ they exist.
 | `tring sounds` | Re-extract bundled chimes. |
 | `tring -v`, `tring version` | Show version, target, install method and update status. `-V`/`--version` stay a one-line version. |
 | `tring update [stable\|beta\|alpha] [--version X] [--check] [--json]` | Print the manual upgrade command for a newer release. Never downloads or replaces the binary. |
+| `tring uninstall [--dry-run] [--yes]` | Stop tring background processes and remove tring config, state, sounds, startup entry, and installed agent hooks/plugins while keeping unrelated files. Prints the command to remove the binary itself. |
 
 ## Updates
 
@@ -274,6 +275,26 @@ run:     cargo install --git https://github.com/oxamila/tring --tag v0.3.0 --loc
 - The `update` Cargo feature is required for checking (release builds include it). `tring -v` and
   `tring update` always check live, even when `check = "off"`. `TRING_UPDATE_API` overrides the
   GitHub Releases API URL for testing or a mirror.
+
+## Uninstall
+
+```bash
+tring uninstall            # shows the plan, asks for confirmation
+tring uninstall --dry-run  # only shows what would be removed
+tring uninstall --yes      # skips the confirmation (scripts)
+```
+
+`tring uninstall` stops running `tring tray` and `tring overlay` processes, removes the
+start-at-login entry, removes tring's config directory (`config.toml` and `sounds/`), state directory
+(sessions, cached update data, logs, PID/lock files), and the tring-generated hooks or plugins from
+Claude Code, Codex, Gemini, Qwen, Droid, Cursor, Copilot, Crush, OpenCode and Pi. Shared agent
+config files are edited in place: only tring entries are removed, other settings are preserved, and
+tring's `.bak` backups for those files are deleted. Files in an overridden config/state directory
+that tring did not create are left alone.
+
+tring never deletes its own binary. The command prints the matching package-manager uninstall
+command (npm, Bun, pnpm, Yarn, Cargo, Homebrew, Scoop, winget, Chocolatey, Nix) or the path to
+remove manually for archive/system installs.
 
 ## Configuration
 
@@ -413,7 +434,9 @@ backend and `start_at_login` state.
 Platform details:
 
 - **Windows:** native notification area via Win32 (`tray-icon`); may appear inside the `^` overflow
-  area.
+  area. The icon uses a fixed notification-area identity so Windows remembers the user's show/hide
+  choice across updates, and `tring tray` retries registration if Explorer is not ready at login or
+  restarts later. A second `tring tray` exits instead of creating a duplicate icon.
 - **macOS:** `NSStatusItem` menu in the menu bar (accessory app, no Dock icon); users can hide it
   via System Settings → Menu Bar.
 - **Linux/BSD:** StatusNotifierItem over D-Bus (`ksni`); works on KDE Plasma, XFCE and Ubuntu's

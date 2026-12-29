@@ -88,6 +88,24 @@ pub fn upgrade_command(method: InstallMethod, version: &str, features: &str) -> 
     })
 }
 
+/// Command that removes the binary for this install method; `None` means manual removal.
+pub fn uninstall_command(method: InstallMethod) -> Option<String> {
+    Some(match method {
+        InstallMethod::Npm => "npm uninstall -g @oxamila/tring".into(),
+        InstallMethod::Bun => "bun remove -g @oxamila/tring".into(),
+        InstallMethod::Pnpm => "pnpm remove -g @oxamila/tring".into(),
+        InstallMethod::Yarn => "yarn global remove @oxamila/tring".into(),
+        InstallMethod::Cargo => "cargo uninstall tring".into(),
+        InstallMethod::Homebrew => "brew uninstall tring".into(),
+        InstallMethod::Scoop => "scoop uninstall tring".into(),
+        InstallMethod::Winget => "winget uninstall oxamila.tring".into(),
+        InstallMethod::Chocolatey => "choco uninstall tring".into(),
+        InstallMethod::Nix => "nix profile remove tring".into(),
+        InstallMethod::DevBuild => "cargo clean".into(),
+        InstallMethod::System | InstallMethod::ReleaseArchive => return None,
+    })
+}
+
 /// Feature list of the running binary, so the printed cargo command keeps the same build.
 #[cfg_attr(not(feature = "update"), allow(dead_code))]
 pub fn current_features() -> String {
@@ -372,5 +390,27 @@ mod tests {
                 || cfg!(feature = "tray")
                 || cfg!(feature = "update"))
         });
+    }
+
+    #[test]
+    fn uninstall_commands_match_package_managers() {
+        let managed = [
+            (InstallMethod::Npm, "npm uninstall -g @oxamila/tring"),
+            (InstallMethod::Bun, "bun remove -g @oxamila/tring"),
+            (InstallMethod::Pnpm, "pnpm remove -g @oxamila/tring"),
+            (InstallMethod::Yarn, "yarn global remove @oxamila/tring"),
+            (InstallMethod::Cargo, "cargo uninstall tring"),
+            (InstallMethod::Homebrew, "brew uninstall tring"),
+            (InstallMethod::Scoop, "scoop uninstall tring"),
+            (InstallMethod::Winget, "winget uninstall oxamila.tring"),
+            (InstallMethod::Chocolatey, "choco uninstall tring"),
+            (InstallMethod::Nix, "nix profile remove tring"),
+            (InstallMethod::DevBuild, "cargo clean"),
+        ];
+        for (method, expected) in managed {
+            assert_eq!(uninstall_command(method).as_deref(), Some(expected));
+        }
+        assert_eq!(uninstall_command(InstallMethod::ReleaseArchive), None);
+        assert_eq!(uninstall_command(InstallMethod::System), None);
     }
 }
