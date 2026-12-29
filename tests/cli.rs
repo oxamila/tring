@@ -1188,6 +1188,7 @@ fn help_lists_all_commands_and_flags() {
         "tray",
         "version",
         "update",
+        "uninstall",
     ] {
         assert!(text.contains(expected), "help missing {expected}:\n{text}");
     }
@@ -1535,6 +1536,125 @@ fn tray_startup_registration_round_trips_on_unix() {
         .output()
         .unwrap();
     assert!(again.status.success());
+}
+
+fn uninstall_cmd(dir: &Path) -> Command {
+    let home = dir.join("home");
+    let mut c = tring(dir);
+    c.env("HOME", &home);
+    c.env("USERPROFILE", &home);
+    c.env("XDG_CONFIG_HOME", home.join(".config"));
+    for var in [
+        "CODEX_HOME",
+        "COPILOT_HOME",
+        "PI_CODING_AGENT_DIR",
+        "CRUSH_GLOBAL_CONFIG",
+        "TRING_CONFIG",
+    ] {
+        c.env_remove(var);
+    }
+    c
+}
+
+fn write_uninstall_fixture(dir: &Path) {
+    let home = dir.join("home");
+    fs::create_dir_all(home.join(".claude")).unwrap();
+    fs::write(
+        home.join(".claude").join("settings.json"),
+        r#"{
+  "theme": "keep-me",
+  "hooks": {
+    "Stop": [
+      { "hooks": [ { "type": "command", "command": "/bin/tring event done --agent claude --from-stdin" } ] },
+      { "hooks": [ { "type": "command", "command": "echo keep" } ] }
+    ]
+  }
+}
+"#,
+    )
+    .unwrap();
+    fs::write(home.join(".claude").join("settings.json.bak"), "old").unwrap();
+    fs::create_dir_all(dir.join("state").join("sessions")).unwrap();
+    fs::write(dir.join("state").join("sessions").join("a.json"), "{}").unwrap();
+    fs::create_dir_all(dir.join("config").join("sounds")).unwrap();
+    fs::write(dir.join("config").join("config.toml"), "[general]\n").unwrap();
+    fs::write(dir.join("config").join("sounds").join("done.wav"), b"RIFF").unwrap();
+}
+
+#[test]
+fn uninstall_dry_run_lists_changes_without_touching_files() {
+    let d = sandbox("uninstall-dry");
+    write_uninstall_fixture(&d);
+    let home = d.join("home");
+    let out = uninstall_cmd(&d)
+        .args(["uninstall", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = stdout_of(&out);
+    assert!(text.contains("tring uninstall would:"), "{text}");
+    assert!(text.contains("remove"), "{text}");
+    assert!(text.contains("settings.json"), "{text}");
+    assert!(text.contains("Remove the tring binary itself"), "{text}");
+    assert!(d.join("config").join("config.toml").exists());
+    assert!(d.join("state").join("sessions").join("a.json").exists());
+    assert!(home.join(".claude").join("settings.json").exists());
+    let settings = fs::read_to_string(home.join(".claude").join("settings.json")).unwrap();
+    assert!(settings.contains("tring event done"), "{settings}");
+}
+
+#[test]
+fn uninstall_without_yes_refuses_when_not_a_terminal() {
+    let d = sandbox("uninstall-no-tty");
+    write_uninstall_fixture(&d);
+    let out = uninstall_cmd(&d)
+        .args(["uninstall"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("without --yes"), "{err}");
+    assert!(d.join("config").join("config.toml").exists());
+    assert!(d.join("state").join("sessions").join("a.json").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn uninstall_removes_tring_files_and_hooks_but_keeps_user_content() {
+    let d = sandbox("uninstall-apply");
+    write_uninstall_fixture(&d);
+    let home = d.join("home");
+    let out = uninstall_cmd(&d)
+        .args(["uninstall", "--yes"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!d.join("config").exists());
+    assert!(!d.join("state").exists());
+    let settings: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(home.join(".claude").join("settings.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(settings["theme"], "keep-me");
+    assert_eq!(settings["hooks"]["Stop"].as_array().unwrap().len(), 1);
+    assert!(!home.join(".claude").join("settings.json.bak").exists());
+    assert!(stdout_of(&out).contains("Remove the tring binary itself"));
+    // Running again finds nothing left to do and still succeeds.
+    let again = uninstall_cmd(&d)
+        .args(["uninstall", "--yes"])
+        .output()
+        .unwrap();
+    assert!(again.status.success());
+    assert!(stdout_of(&again).contains("nothing to remove"));
 }
 
 fn which_bun() -> Result<PathBuf, ()> {

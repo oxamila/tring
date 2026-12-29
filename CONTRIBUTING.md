@@ -43,7 +43,7 @@ merges.
    git remote add upstream https://github.com/oxamila/tring.git
    ```
 
-2. Install Rust 1.75 or newer (stable toolchain). Node 18+ with npm (and/or Bun 1.1+) is optional
+2. Install Rust 1.92 or newer (stable toolchain). Node 18+ with npm (and/or Bun 1.1+) is optional
    and only needed for the TypeScript npm launcher (`npm/src/tring.ts`) and staging script
    (`scripts/stage-npm.ts`).
    - On Linux, the `serial` feature needs `pkg-config` and `libudev-dev`, and the `tray` feature

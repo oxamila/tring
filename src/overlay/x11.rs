@@ -623,6 +623,7 @@ pub fn run(quiet: bool) -> Result<i32, String> {
         return Ok(0);
     }
     let mut first = true;
+    let mut _pid = None;
     loop {
         let Some(lock) = unix::acquire_instance()? else {
             if first && !quiet {
@@ -630,6 +631,9 @@ pub fn run(quiet: bool) -> Result<i32, String> {
             }
             return Ok(0);
         };
+        if _pid.is_none() {
+            _pid = crate::background::PidFile::create("overlay.pid");
+        }
         first = false;
         let mut renderer = Renderer::new()?;
         let empty = run_loop(&mut cfg, &mut renderer)?;

@@ -17,6 +17,7 @@ const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "tring";
 
 /// Current executable, used as the startup command target.
+#[cfg(feature = "tray")]
 fn current_exe() -> Result<PathBuf, String> {
     std::env::current_exe().map_err(|e| format!("cannot locate tring executable: {e}"))
 }
@@ -192,6 +193,22 @@ fn reg_error(out: &std::process::Output) -> String {
     }
 }
 
+/// Human-readable location of the login entry, for diagnostics and uninstall output.
+pub fn location() -> String {
+    #[cfg(windows)]
+    {
+        format!("{RUN_KEY}\\{RUN_VALUE}")
+    }
+    #[cfg(any(target_os = "macos", all(unix, not(target_os = "macos"))))]
+    {
+        startup_file().display().to_string()
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        "unsupported on this OS".to_string()
+    }
+}
+
 /// True when the current user has a `tring tray` login entry.
 pub fn is_enabled() -> bool {
     #[cfg(windows)]
@@ -211,7 +228,7 @@ pub fn is_enabled() -> bool {
     }
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, feature = "tray"))]
 fn enable_platform(exe: &Path) -> Result<(), String> {
     let value = windows_run_value(exe);
     let out = run_reg(&[
@@ -241,6 +258,7 @@ fn disable_platform() -> Result<(), String> {
 }
 
 /// Register `tring tray` to start at login.
+#[cfg(feature = "tray")]
 pub fn enable() -> Result<(), String> {
     let exe = current_exe()?;
     #[cfg(windows)]

@@ -294,6 +294,7 @@ fn run_with_pool(quiet: bool) -> Result<i32, String> {
     }
     let mtm = MainThreadMarker::new().ok_or("macOS overlay must run on the main thread")?;
     let mut first = true;
+    let mut _pid = None;
     loop {
         let Some(lock) = unix::acquire_instance()? else {
             if first && !quiet {
@@ -301,6 +302,9 @@ fn run_with_pool(quiet: bool) -> Result<i32, String> {
             }
             return Ok(0);
         };
+        if _pid.is_none() {
+            _pid = crate::background::PidFile::create("overlay.pid");
+        }
         first = false;
         let mut overlay = Overlay::new(mtm)?;
         let empty = run_loop(&mut cfg, &mut overlay)?;

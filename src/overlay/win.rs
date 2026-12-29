@@ -41,10 +41,12 @@ const SWP_NOMOVE: u32 = 0x0002;
 const SWP_NOACTIVATE: u32 = 0x0010;
 
 const WM_NCHITTEST: u32 = 0x0084;
-const WM_MOUSEACTIVATE: u32 = 0x0021;
-const WM_ERASEBKGND: u32 = 0x0014;
+const WM_DESTROY: u32 = 0x0002;
 const WM_PAINT: u32 = 0x000F;
+const WM_CLOSE: u32 = 0x0010;
 const WM_QUIT: u32 = 0x0012;
+const WM_ERASEBKGND: u32 = 0x0014;
+const WM_MOUSEACTIVATE: u32 = 0x0021;
 const HTTRANSPARENT: Lresult = -1;
 const MA_NOACTIVATE: Lresult = 3;
 const PM_REMOVE: u32 = 1;
@@ -238,6 +240,7 @@ extern "system" {
     fn TranslateMessage(lp_msg: *const Msg) -> i32;
     fn DispatchMessageW(lp_msg: *const Msg) -> Lresult;
     fn DestroyWindow(hwnd: Hwnd) -> i32;
+    fn PostQuitMessage(exit_code: i32);
     fn ValidateRect(hwnd: Hwnd, lp_rect: *const Rect) -> i32;
     fn GetSystemMetrics(n_index: i32) -> i32;
     fn SetProcessDPIAware() -> i32;
@@ -296,7 +299,10 @@ fn enable_dpi_awareness() {
     unsafe {
         let user32 = GetModuleHandleW(wide("user32.dll").as_ptr());
         if !user32.is_null() {
-            let proc = GetProcAddress(user32, b"SetProcessDpiAwarenessContext\0".as_ptr());
+            let proc = GetProcAddress(
+                user32,
+                c"SetProcessDpiAwarenessContext".as_ptr().cast::<u8>(),
+            );
             if !proc.is_null() {
                 let set_context: SetProcessDpiAwarenessContextFn = std::mem::transmute(proc);
                 // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
@@ -465,6 +471,14 @@ unsafe extern "system" fn wnd_proc(
         WM_ERASEBKGND => 1,
         WM_PAINT => {
             ValidateRect(hwnd, std::ptr::null());
+            0
+        }
+        WM_CLOSE => {
+            DestroyWindow(hwnd);
+            0
+        }
+        WM_DESTROY => {
+            PostQuitMessage(0);
             0
         }
         _ => DefWindowProcW(hwnd, msg, w_param, l_param),
@@ -888,6 +902,7 @@ pub fn run(quiet: bool) -> Result<i32, String> {
         return Ok(0);
     }
     let mut first = true;
+    let mut _pid = None;
     loop {
         let Some(lock) = acquire_instance()? else {
             if first && !quiet {
@@ -895,6 +910,9 @@ pub fn run(quiet: bool) -> Result<i32, String> {
             }
             return Ok(0);
         };
+        if _pid.is_none() {
+            _pid = crate::background::PidFile::create("overlay.pid");
+        }
         first = false;
         let mut renderer = Renderer::new()?;
         let empty = run_loop(&mut cfg, &mut renderer)?;
@@ -951,7 +969,7 @@ mod tests {
         let corner = 0;
         assert_eq!(pixels[corner + 3], 0);
         let mut partial = false;
-        for pixel in pixels.chunks_exact(4) {
+        for pixel in pixels.as_chunks::<4>().0 {
             let a = pixel[3] as u16;
             assert!(pixel[0] as u16 <= a);
             assert!(pixel[1] as u16 <= a);
@@ -983,7 +1001,7 @@ mod tests {
         // Previously this radius was the white outline ring; it must now stay state-colored.
         let idx = (8 * size + 15) * 4;
         assert_eq!(&pixels[idx..idx + 4], &[246, 130, 59, 255]);
-        for pixel in pixels.chunks_exact(4) {
+        for pixel in pixels.as_chunks::<4>().0 {
             if pixel[3] == 255 {
                 assert_eq!(&pixel[..3], &[246, 130, 59]);
             }

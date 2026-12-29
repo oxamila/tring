@@ -9,6 +9,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `tring uninstall [--dry-run] [--yes]` stops running `tring tray`/`tring overlay` processes,
+  removes the start-at-login entry, removes tring's config, sounds and state directories, and
+  surgically removes tring hooks, plugins and `.bak` backups from Claude Code, Codex, Gemini, Qwen,
+  Droid, Cursor, Copilot, Crush, OpenCode and Pi while keeping unrelated settings and files in
+  overridden/shared directories. It never deletes its own binary; it prints the package-manager
+  uninstall command or the path to remove manually.
 - Tray start-at-login: the tray menu has a **Start at login** checkbox and
   `tring tray --install-startup` / `tring tray --uninstall-startup` register or remove the login
   entry (Windows `HKCU` Run key, macOS LaunchAgent in `~/Library/LaunchAgents`, Linux/BSD XDG
@@ -57,6 +63,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The minimum Rust version is now 1.92 because the tray backend uses `tray-icon` 0.27.
+
 - Release tags now publish the npm packages automatically from `.github/workflows/release.yml`:
   the `publish-npm` job stages every platform package from the release archives on Linux (so Unix
   binaries keep their executable bit), verifies the packed tarballs, publishes the platform
@@ -72,6 +80,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Windows tray reliability: the icon now uses a fixed notification-area GUID with `tray-icon`
+  0.27 (so Windows remembers its show/hide preference), macOS saves the menu-bar position, and
+  `tring tray` probes for the icon and re-registers it when Explorer was not ready at login or
+  restarts. A second `tring tray` exits instead of racing the first one, and tray/overlay processes
+  record PID files so `tring uninstall` can stop them reliably.
 - `tring test` now extracts the bundled sounds on first run instead of failing on a fresh install,
   prints an actionable hint (`tring sounds` or `tring init --apply`) when a configured sound file
   is missing, and exits non-zero without printing the success line when any output fails.
