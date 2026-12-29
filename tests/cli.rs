@@ -102,6 +102,17 @@ fn debounce_skips_repeated_state_but_not_new_state() {
         status.exists(),
         "other sessions are not debounced by this one"
     );
+    // The same session id under a different agent is a separate session.
+    fs::remove_file(&status).unwrap();
+    let out = tring(&d)
+        .args(["event", "error", "--agent", "b", "--session", "s"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(
+        status.exists(),
+        "different agents with the same session id must not share debounce state"
+    );
 }
 
 #[test]
@@ -354,6 +365,50 @@ fn clear_removes_matching_session_state() {
     let v: serde_json::Value = serde_json::from_str(&stdout_of(&st)).unwrap();
     assert_eq!(v["state"], "idle");
     assert!(v["sessions"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn session_state_is_keyed_by_agent_and_raw_session_id() {
+    let d = sandbox("session-key");
+    write_config(&d, "[general]\n");
+    for (agent, session, state) in [
+        ("claude", "shared", "working"),
+        ("codex", "shared", "waiting"),
+        ("claude", "a/b", "done"),
+        ("claude", "a_b", "error"),
+    ] {
+        let out = tring(&d)
+            .args(["event", state, "--agent", agent, "--session", session])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+    }
+    let st = tring(&d).args(["status", "--json"]).output().unwrap();
+    let v: serde_json::Value = serde_json::from_str(&stdout_of(&st)).unwrap();
+    assert_eq!(v["sessions"].as_array().unwrap().len(), 4, "{v}");
+
+    let out = tring(&d)
+        .args(["clear", "--agent", "claude", "--session", "shared"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(
+        stdout_of(&out).contains("cleared 1 session"),
+        "{}",
+        stdout_of(&out)
+    );
+    let st = tring(&d).args(["status", "--json"]).output().unwrap();
+    let v: serde_json::Value = serde_json::from_str(&stdout_of(&st)).unwrap();
+    assert_eq!(v["sessions"].as_array().unwrap().len(), 3, "{v}");
+
+    let out = tring(&d)
+        .args(["clear", "--session", "shared"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let st = tring(&d).args(["status", "--json"]).output().unwrap();
+    let v: serde_json::Value = serde_json::from_str(&stdout_of(&st)).unwrap();
+    assert_eq!(v["sessions"].as_array().unwrap().len(), 2, "{v}");
 }
 
 #[test]
@@ -766,7 +821,11 @@ fn cursor_copilot_apply_install_flat_hooks() {
         .output()
         .unwrap();
     assert!(out.status.success());
+    let cursor_out = stdout_of(&out);
+    assert!(cursor_out.contains("created "), "{cursor_out}");
+    assert!(!cursor_out.contains("backup:"), "{cursor_out}");
     let cursor_path = home.join(".cursor").join("hooks.json");
+    assert!(!home.join(".cursor").join("hooks.json.bak").exists());
     assert_flat_hooks(
         &cursor_path,
         "cursor",
@@ -1210,11 +1269,61 @@ fn init_snippets_cover_agents_and_report_unknown_targets() {
         .args(["init", "not-a-real-agent"])
         .output()
         .unwrap();
-    assert!(unknown.status.success());
-    assert!(stdout_of(&unknown).contains("Unknown target"));
+    assert!(!unknown.status.success());
+    assert!(String::from_utf8_lossy(&unknown.stderr).contains("Unknown target"));
     let list = tring(&d).args(["init"]).output().unwrap();
     assert!(list.status.success());
     assert!(stdout_of(&list).contains("tring init"));
+}
+
+#[test]
+fn init_claude_reports_malformed_hooks_without_backup() {
+    let d = sandbox("init-bad-hooks");
+    let settings = d.join("home").join(".claude").join("settings.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let original = r#"{"hooks":{"Stop":"not-an-array"}}"#;
+    fs::write(&settings, original).unwrap();
+    let out = home_tring(&d)
+        .args(["init", "claude", "--apply"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("`Stop` hook entry is not an array"), "{err}");
+    assert_eq!(fs::read_to_string(&settings).unwrap(), original);
+    assert!(!settings.with_file_name("settings.json.bak").exists());
+
+    let original = r#"{"hooks":"not-an-object"}"#;
+    fs::write(&settings, original).unwrap();
+    let out = home_tring(&d)
+        .args(["init", "claude", "--apply"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert_eq!(fs::read_to_string(&settings).unwrap(), original);
+    assert!(!settings.with_file_name("settings.json.bak").exists());
+}
+
+#[test]
+fn init_apply_rejects_unknown_and_manual_only_targets_without_writing() {
+    let d = sandbox("init-apply-reject");
+    let config_dir = d.join("config");
+    let state_dir = d.join("state");
+    for target in ["not-a-real-agent", "aider", "windsurf", "vscode"] {
+        let out = home_tring(&d)
+            .args(["init", target, "--apply"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{target}: {}", stdout_of(&out));
+        assert!(!config_dir.join("config.toml").exists(), "{target}");
+        assert!(!config_dir.join("sounds").exists(), "{target}");
+        assert!(!state_dir.exists(), "{target}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            err.contains("Unknown target") || err.contains("--apply"),
+            "{target}: {err}"
+        );
+    }
 }
 
 #[test]

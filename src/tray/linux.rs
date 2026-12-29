@@ -1,19 +1,30 @@
 //! Linux/BSD tray backend: freedesktop StatusNotifierItem + DBusMenu over the session bus
 //! using the lightweight pure-Rust `ksni` crate (libdbus is vendored, so no system GUI toolkit).
 
+use std::sync::{Arc, Mutex};
+
 use ksni::menu::{CheckmarkItem, MenuItem, StandardItem, SubMenu};
-use ksni::{Icon, ToolTip, Tray, TrayService};
+use ksni::{Handle, Icon, ToolTip, Tray, TrayService};
 
 use super::{handle_action, icon_argb, menu_model, MenuNode, Outcome, Settings, ICON_SIZE};
 
 struct LinuxTray {
     settings: Settings,
+    // Set right after TrayService::new, so Quit can stop the D-Bus loop and let the PID-file
+    // guard drop normally instead of calling process::exit.
+    handle: Arc<Mutex<Option<Handle<LinuxTray>>>>,
 }
 
 impl LinuxTray {
     fn trigger(&mut self, id: &str) {
         match handle_action(id) {
-            Outcome::Quit => std::process::exit(0),
+            Outcome::Quit => {
+                if let Ok(slot) = self.handle.lock() {
+                    if let Some(handle) = slot.as_ref() {
+                        handle.shutdown();
+                    }
+                }
+            }
             Outcome::Changed => self.settings = Settings::load(),
             Outcome::None => {}
         }
@@ -92,9 +103,14 @@ impl Tray for LinuxTray {
 }
 
 pub fn run() -> Result<i32, String> {
+    let handle = Arc::new(Mutex::new(None));
     let service = TrayService::new(LinuxTray {
         settings: Settings::load(),
+        handle: handle.clone(),
     });
+    if let Ok(mut slot) = handle.lock() {
+        *slot = Some(service.handle());
+    }
     service
         .run()
         .map_err(|e| format!("tray D-Bus service failed: {e}"))?;

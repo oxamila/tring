@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use crate::init::is_tring_command;
 use crate::install;
 use crate::paths;
 use crate::startup;
@@ -173,9 +174,13 @@ impl Layout {
 
 impl Plan {
     fn build(layout: &Layout) -> Plan {
-        let processes = discover_processes(&layout.state_dir);
+        let (processes, process_note) = discover_processes(&layout.state_dir);
         let startup_enabled = startup::is_enabled();
-        build_plan(layout, &processes, startup_enabled)
+        let mut plan = build_plan(layout, &processes, startup_enabled);
+        if let Some(note) = process_note {
+            plan.notes.push(note);
+        }
+        plan
     }
 }
 
@@ -216,6 +221,9 @@ const STATE_FILES: &[&str] = &[
     "tray.pid",
 ];
 
+/// Files tring may write into its config dir (for example `file:{config}/status.json`).
+const CONFIG_FILES: &[&str] = &["status.json"];
+
 fn plan_file(plan: &mut Plan, path: &Path) {
     if path.exists() {
         plan.steps.push(Step {
@@ -237,6 +245,9 @@ fn plan_tring_data(plan: &mut Plan, layout: &Layout) {
         plan_file(plan, &PathBuf::from(backup));
     }
     if config_safe {
+        for name in CONFIG_FILES {
+            plan_file(plan, &layout.config_dir.join(name));
+        }
         if layout.sounds_dir.exists() {
             plan.steps.push(Step {
                 description: format!("remove sounds directory {}", layout.sounds_dir.display()),
@@ -342,14 +353,6 @@ fn hook_command(value: &Value) -> Option<&str> {
         .get("command")
         .and_then(Value::as_str)
         .or_else(|| value.as_str())
-}
-
-/// True only for commands looking like a tring hook, not for any command that mentions the word.
-fn is_tring_command(command: &str) -> bool {
-    if !command.contains("tring") || !command.contains("--from-stdin") {
-        return false;
-    }
-    command.contains(" event ") || command.contains(" clear ")
 }
 
 fn hook_is_tring(value: &Value) -> bool {
@@ -796,7 +799,7 @@ fn read_pid_file(path: &Path) -> Option<u32> {
     (pid > 0).then_some(pid)
 }
 
-fn discover_processes(state_dir: &Path) -> Vec<RunningProcess> {
+fn discover_processes(state_dir: &Path) -> (Vec<RunningProcess>, Option<String>) {
     let mut found: Vec<RunningProcess> = Vec::new();
     for kind in [ProcessKind::Tray, ProcessKind::Overlay] {
         if let Some(pid) = read_pid_file(&state_dir.join(kind.pid_file())) {
@@ -805,8 +808,9 @@ fn discover_processes(state_dir: &Path) -> Vec<RunningProcess> {
             }
         }
     }
-    // The overlay window class is global, so only match it when inspecting the active state
-    // directory; a custom directory (or a test sandbox) must not target another install's window.
+    // The overlay window class and the process table are global, so only match them when
+    // inspecting the active state directory; a custom directory (or a test sandbox) must not
+    // target another install's processes.
     #[cfg(windows)]
     if state_dir == paths::state_dir() && !found.iter().any(|p| p.kind == ProcessKind::Overlay) {
         if let Some(pid) = overlay_window_pid() {
@@ -818,7 +822,217 @@ fn discover_processes(state_dir: &Path) -> Vec<RunningProcess> {
             }
         }
     }
-    found
+    let mut note = None;
+    if state_dir == paths::state_dir() {
+        match scan_background_processes() {
+            Ok(scanned) => {
+                for process in scanned {
+                    if !found.iter().any(|p| p.pid == process.pid) && is_tring_process(process.pid)
+                    {
+                        found.push(process);
+                    }
+                }
+            }
+            Err(e) => {
+                note = Some(format!(
+                    "could not scan for other running tring tray/overlay processes: {e}"
+                ));
+            }
+        }
+    }
+    (found, note)
+}
+
+/// Split a command line into arguments, honoring double quotes and Windows backslash escaping
+/// rules. Shared by the Unix `ps` parser and the Windows process-table scan.
+fn split_command_line(input: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    let mut has_token = false;
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                in_quotes = !in_quotes;
+                has_token = true;
+            }
+            '\\' => {
+                let mut slashes = 1usize;
+                while chars.peek() == Some(&'\\') {
+                    chars.next();
+                    slashes += 1;
+                }
+                if chars.peek() == Some(&'"') {
+                    for _ in 0..slashes / 2 {
+                        current.push('\\');
+                    }
+                    if slashes % 2 == 1 {
+                        current.push('"');
+                    } else {
+                        in_quotes = !in_quotes;
+                    }
+                    chars.next();
+                } else {
+                    for _ in 0..slashes {
+                        current.push('\\');
+                    }
+                }
+                has_token = true;
+            }
+            c if c.is_whitespace() && !in_quotes => {
+                if has_token {
+                    args.push(std::mem::take(&mut current));
+                    has_token = false;
+                }
+            }
+            other => {
+                current.push(other);
+                has_token = true;
+            }
+        }
+    }
+    if has_token {
+        args.push(current);
+    }
+    args
+}
+
+/// Classify a scanned process only when its executable is tring and its first positional
+/// argument is `tray` or `overlay`. `tring run -- tray ...` and unrelated processes are ignored.
+fn command_kind(argv: &[String]) -> Option<ProcessKind> {
+    let (exe, args) = argv.split_first()?;
+    if !is_tring_image(exe) {
+        return None;
+    }
+    for arg in args {
+        if arg == "--" {
+            return None;
+        }
+        if arg.starts_with('-') {
+            continue;
+        }
+        return match arg.as_str() {
+            "tray" => Some(ProcessKind::Tray),
+            "overlay" => Some(ProcessKind::Overlay),
+            _ => None,
+        };
+    }
+    None
+}
+
+#[cfg(any(unix, test))]
+fn parse_ps_output(text: &str) -> Vec<RunningProcess> {
+    text.lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            if line.is_empty() {
+                return None;
+            }
+            let mut parts = line.splitn(2, char::is_whitespace);
+            let pid = parts.next()?.parse::<u32>().ok()?;
+            let command = parts.next()?.trim();
+            let kind = command_kind(&split_command_line(command))?;
+            Some(RunningProcess { pid, kind })
+        })
+        .collect()
+}
+
+#[cfg(unix)]
+fn scan_background_processes() -> Result<Vec<RunningProcess>, String> {
+    #[cfg(target_os = "linux")]
+    if let Ok(entries) = fs::read_dir("/proc") {
+        let mut found = Vec::new();
+        for entry in entries.flatten() {
+            let Some(pid) = entry
+                .file_name()
+                .to_str()
+                .and_then(|n| n.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            let Ok(raw) = fs::read(entry.path().join("cmdline")) else {
+                continue;
+            };
+            if raw.is_empty() {
+                continue;
+            }
+            let argv: Vec<String> = raw
+                .split(|b| *b == 0)
+                .filter(|arg| !arg.is_empty())
+                .map(|arg| String::from_utf8_lossy(arg).into_owned())
+                .collect();
+            if let Some(kind) = command_kind(&argv) {
+                found.push(RunningProcess { pid, kind });
+            }
+        }
+        return Ok(found);
+    }
+    let output = std::process::Command::new("ps")
+        .args(["-axo", "pid=,command="])
+        .output()
+        .map_err(|e| format!("cannot run ps: {e}"))?;
+    if !output.status.success() {
+        return Err(format!("ps exited with {}", output.status));
+    }
+    Ok(parse_ps_output(&String::from_utf8_lossy(&output.stdout)))
+}
+
+#[cfg(windows)]
+fn parse_windows_process_json(text: &str) -> Result<Vec<RunningProcess>, String> {
+    let value: Value =
+        serde_json::from_str(text).map_err(|e| format!("cannot parse process list: {e}"))?;
+    let items: &[Value] = match &value {
+        Value::Array(items) => items,
+        Value::Object(_) => std::slice::from_ref(&value),
+        _ => return Err("process list is not a JSON object or array".into()),
+    };
+    let mut found = Vec::new();
+    for item in items {
+        let Some(pid) = item
+            .get("ProcessId")
+            .and_then(Value::as_u64)
+            .and_then(|pid| u32::try_from(pid).ok())
+        else {
+            continue;
+        };
+        let Some(name) = item.get("Name").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(command) = item.get("CommandLine").and_then(Value::as_str) else {
+            continue;
+        };
+        if !is_tring_image(name) {
+            continue;
+        }
+        if let Some(kind) = command_kind(&split_command_line(command)) {
+            found.push(RunningProcess { pid, kind });
+        }
+    }
+    Ok(found)
+}
+
+#[cfg(windows)]
+fn scan_background_processes() -> Result<Vec<RunningProcess>, String> {
+    use std::os::windows::process::CommandExt;
+    let script = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \
+                  $items = @(Get-CimInstance Win32_Process -ErrorAction Stop | \
+                  Select-Object ProcessId, Name, CommandLine); \
+                  ConvertTo-Json -InputObject $items -Compress";
+    let output = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .output()
+        .map_err(|e| format!("cannot run powershell: {e}"))?;
+    if !output.status.success() {
+        return Err(format!("powershell exited with {}", output.status));
+    }
+    parse_windows_process_json(&String::from_utf8_lossy(&output.stdout))
+}
+
+#[cfg(not(any(unix, windows)))]
+fn scan_background_processes() -> Result<Vec<RunningProcess>, String> {
+    Ok(Vec::new())
 }
 
 fn is_tring_image(path_or_name: &str) -> bool {
@@ -1516,11 +1730,33 @@ mod tests {
     }
 
     #[test]
+    fn generated_config_status_file_is_removed_and_config_dir_emptied() {
+        let root = temp_root("config-status");
+        let layout = test_layout(&root);
+        write(&layout.config_file, "[general]\n");
+        write(&layout.sounds_dir.join("done.wav"), "x");
+        write(
+            &layout.config_dir.join("status.json"),
+            r#"{"state":"done","updated_at":1}"#,
+        );
+        let plan = build_plan(&layout, &[], false);
+        for step in &plan.steps {
+            apply_action(&step.action, &layout).unwrap_or_else(|e| panic!("{step:?}: {e}"));
+        }
+        assert!(!layout.config_dir.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn unrelated_files_in_config_and_state_dirs_are_preserved() {
         let root = temp_root("unrelated");
         let layout = test_layout(&root);
         write(&layout.config_dir.join("config.toml"), "[general]\n");
         write(&layout.sounds_dir.join("done.wav"), "x");
+        write(
+            &layout.config_dir.join("status.json"),
+            r#"{"state":"done"}"#,
+        );
         write(&layout.config_dir.join("notes.txt"), "mine");
         write(&layout.state_dir.join("sessions").join("a.json"), "{}");
         write(&layout.state_dir.join("tring.log"), "log");
@@ -1532,10 +1768,12 @@ mod tests {
         }
         assert!(!layout.config_file.exists());
         assert!(!layout.sounds_dir.exists());
+        assert!(!layout.config_dir.join("status.json").exists());
         assert_eq!(
             fs::read_to_string(layout.config_dir.join("notes.txt")).unwrap(),
             "mine"
         );
+        assert!(layout.config_dir.exists());
         assert!(!layout.state_dir.join("sessions").exists());
         assert!(!layout.state_dir.join("tring.log").exists());
         assert!(!layout.state_dir.join("tray.lock").exists());
@@ -1552,7 +1790,8 @@ mod tests {
         let layout = test_layout(&root);
         write(&layout.state_dir.join("tray.pid"), "99999999\n");
         write(&layout.state_dir.join("overlay.pid"), "not-a-pid\n");
-        let plan = build_plan(&layout, &discover_processes(&layout.state_dir), false);
+        let (processes, _) = discover_processes(&layout.state_dir);
+        let plan = build_plan(&layout, &processes, false);
         assert!(
             !plan
                 .steps
@@ -1561,5 +1800,68 @@ mod tests {
             "{plan:?}"
         );
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn command_kind_matches_only_tray_or_overlay_invocations() {
+        let parse = |line: &str| command_kind(&split_command_line(line));
+        assert_eq!(parse("\"/opt/tring\" tray"), Some(ProcessKind::Tray));
+        assert_eq!(
+            parse(r#""C:\Program Files\tring\tring.exe" overlay --quiet"#),
+            Some(ProcessKind::Overlay)
+        );
+        assert_eq!(parse("tring -v tray"), Some(ProcessKind::Tray));
+        assert_eq!(parse("tring event done --agent claude"), None);
+        assert_eq!(parse("tring run -- tray"), None);
+        assert_eq!(parse("echo tring tray"), None);
+        assert_eq!(parse("notring tray"), None);
+        assert_eq!(parse("tring"), None);
+    }
+
+    #[test]
+    fn ps_and_windows_process_lists_are_parsed_conservatively() {
+        let ps = "  10 /usr/bin/tring tray\n\
+                  11 /usr/bin/notring overlay\n\
+                  12 /usr/bin/tring run -- overlay\n\
+                  13 /usr/bin/tring overlay --quiet\n\
+                  14 /usr/bin/python worker.py\n";
+        let found = parse_ps_output(ps);
+        assert_eq!(
+            found,
+            vec![
+                RunningProcess {
+                    pid: 10,
+                    kind: ProcessKind::Tray
+                },
+                RunningProcess {
+                    pid: 13,
+                    kind: ProcessKind::Overlay
+                }
+            ]
+        );
+
+        #[cfg(windows)]
+        {
+            let json = r#"[
+                {"ProcessId": 20, "Name": "tring.exe", "CommandLine": "\"C:\\Program Files\\tring\\tring.exe\" tray"},
+                {"ProcessId": 21, "Name": "other.exe", "CommandLine": "other.exe tray"},
+                {"ProcessId": 22, "Name": "tring.exe", "CommandLine": null},
+                {"ProcessId": 23, "Name": "tring.exe", "CommandLine": "tring.exe overlay --quiet"}
+            ]"#;
+            let found = parse_windows_process_json(json).unwrap();
+            assert_eq!(
+                found,
+                vec![
+                    RunningProcess {
+                        pid: 20,
+                        kind: ProcessKind::Tray
+                    },
+                    RunningProcess {
+                        pid: 23,
+                        kind: ProcessKind::Overlay
+                    }
+                ]
+            );
+        }
     }
 }

@@ -30,7 +30,7 @@ agent hook ──► tring event done ──► rules ──┬─► sound:chim
   per-session JSON files with a staleness TTL; aggregate state is computed on read. Nothing stays
   resident when you are not coding.
 - **No audio or notification libraries.** Windows uses `winmm` (10 lines of FFI), macOS uses
-  `afplay`/`osascript`, Linux uses `pw-play`/`paplay`/`aplay` and `notify-send`. The core binary
+  `afplay`/`osascript`, Linux uses `pw-play`/`paplay`/`aplay`/`ffplay` and `notify-send`. The core binary
   stays well under 1 MB and builds without ALSA or cgo pain.
 - **Agent-neutral.** Use hooks where the agent has them, a process wrapper where it does not, or
   `tring watch` where you do not want to configure anything. `tring run -- <any command>` works
@@ -235,7 +235,7 @@ they exist.
 | `tring test` | Sample `done` event; extracts bundled sounds on first run and exits non-zero if an output fails. |
 | `tring init [target] [--apply]` | Print or install integration snippets and configuration. |
 | `tring doctor` | Environment and config check. |
-| `tring sounds` | Re-extract bundled chimes. |
+| `tring sounds` | Extract any missing bundled chimes (existing files are kept). |
 | `tring -v`, `tring version` | Show version, target, install method and update status. `-V`/`--version` stay a one-line version. |
 | `tring update [stable\|beta\|alpha] [--version X] [--check] [--json]` | Print the manual upgrade command for a newer release. Never downloads or replaces the binary. |
 | `tring uninstall [--dry-run] [--yes]` | Stop tring background processes and remove tring config, state, sounds, startup entry, and installed agent hooks/plugins while keeping unrelated files. Prints the command to remove the binary itself. |
@@ -352,12 +352,16 @@ Template variables in every value: `{agent}`, `{state}`, `{session}`, `{message}
 | `exec:<command>` | Runs a shell command with `TRING_*` env vars | The escape hatch: Telegram, Slack, Home Assistant, OBS, smart plugs, Stream Deck, anything. |
 | `osc:progress` | Terminal tab/taskbar progress via OSC `9;4` | Working = indeterminate, waiting = paused 100%, error = red 100%, done = cleared. Works in Windows Terminal, WezTerm, Ghostty. No-op unless stdout is a terminal. |
 | `osc:notify` | Terminal notification via OSC `777` | No-op unless stdout is a terminal. Use with `tring run` or `tring watch`. |
-| `webhook:<url>` | `POST` JSON event to any URL (`--features http`) | Payload: `{agent, session, state, message, duration_ms, ts, aggregate}`. 5 s timeout. |
-| `ntfy:<topic-or-url>` | Phone push via [ntfy](https://ntfy.sh) (`--features http`) | No account needed. `ntfy:<topic>` posts to `https://ntfy.sh/<topic>`; a full URL works for self-hosted. Treat the topic name like a password. |
+| `webhook:<url>` | `POST` JSON event to any URL (`--features http`) | Payload: `{agent, session, state, message, duration_ms, ts, aggregate}`. Synchronous with a 5 s timeout. |
+| `ntfy:<topic-or-url>` | Phone push via [ntfy](https://ntfy.sh) (`--features http`) | No account needed. `ntfy:<topic>` posts to `https://ntfy.sh/<topic>`; a full URL works for self-hosted. Treat the topic name like a password. Synchronous with a 5 s timeout. |
 | `serial:<port\|auto>:<payload>` | Writes payload to a serial port at 115200 (`--features serial`) | `auto` picks the first USB serial device. Use `\n` for a newline. No custom USB protocol or driver. |
 
-Deliberately **not** supported: raw 802.11 tricks (use HTTP/MQTT over your LAN), USB mass-storage
-emulation in the core (firmware job), and blocking network calls on the agent's critical path.
+`webhook:` and `ntfy:` run synchronously inside `tring event`, with a 5 s timeout per request.
+A slow endpoint can therefore delay a hook by up to 5 s; if your agent waits on hooks, point it at a
+fast local endpoint or run the network call yourself in the background via `exec:`.
+
+Deliberately **not** supported: raw 802.11 tricks (use HTTP/MQTT over your LAN) and USB mass-storage
+emulation in the core (firmware job).
 
 ### State model
 
@@ -491,8 +495,10 @@ opening a PR. Releases are cut from `v*` tags — see [docs/DISTRIBUTION.md](doc
 
 ```bash
 cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
 cargo clippy --all-targets --features http,serial,overlay,tray,update -- -D warnings
 cargo test --release --features http,serial,overlay,tray,update
+cargo test --release
 
 # When touching npm/ or scripts/
 npm ci

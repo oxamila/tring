@@ -143,6 +143,7 @@ Run the same checks CI runs and make them pass locally:
 
 ```bash
 cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
 cargo clippy --all-targets --features http,serial,overlay,tray,update -- -D warnings
 cargo test --release --features http,serial,overlay,tray,update
 cargo test --release
@@ -156,9 +157,12 @@ before pushing.
 
 ## Commit and pull request checklist
 
-- Commit messages: imperative mood, short first line (for example `Fix overlay click-through on
-  HiDPI displays`). Keep branch names, commit messages, and PR text free of secrets and personal
-  data.
+- Commit messages follow the Conventional Commits specification:
+  `<type>[optional scope]: <description>` (for example `fix(overlay): keep click-through on
+  HiDPI`). Use the common types (`feat`, `fix`, `docs`, `test`, `refactor`, `build`, `ci`, `chore`),
+  keep the description imperative and short, and mark breaking changes with `!` or a
+  `BREAKING CHANGE:` footer. Keep branch names, commit messages, and PR text free of secrets and
+  personal data.
 - Push your topic branch to your fork and open a pull request against `oxamila/tring:main`. Fill in
   the pull request template and link the issue it fixes (`Fixes #123`) if there is one.
 - In the PR description, list the commands you ran, your OS, and anything you could not test (for

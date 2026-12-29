@@ -109,7 +109,7 @@ enum Cmd {
     },
     /// Print integration snippets, or `--apply` to write config/sounds and patch the agent.
     Init {
-        /// claude | codex | aider | gemini | qwen | cursor | opencode | pi | droid | copilot | crush
+        /// claude | codex | aider | gemini | qwen | cursor | opencode | pi | droid | copilot | crush | windsurf | vscode
         target: Option<String>,
         /// Write config + bundled sounds, and patch the target's config file.
         #[arg(long)]
@@ -117,7 +117,7 @@ enum Cmd {
     },
     /// Check config, sounds, state dir and platform tools.
     Doctor,
-    /// Re-extract the bundled chime files into the config dir.
+    /// Extract any missing bundled chime files into the config dir.
     Sounds,
     /// Show status dots near the bottom-right of the desktop while sessions are active.
     Overlay {
@@ -443,9 +443,15 @@ fn read_stdin_session() -> Option<String> {
 }
 
 fn cmd_init(target: Option<String>, apply: bool) -> Result<i32, String> {
+    let parsed = match target.as_deref() {
+        Some(raw) => {
+            Some(init::Target::parse(raw).ok_or_else(|| init::unknown_target_message(raw))?)
+        }
+        None => None,
+    };
     if !apply {
-        match target {
-            Some(t) => println!("{}", init::print_snippet(&t)?),
+        match parsed {
+            Some(t) => println!("{}", init::snippet(t)),
             None => {
                 println!(
                     "tring init — pick a target, optionally with --apply:\n\n  \
@@ -455,7 +461,7 @@ fn cmd_init(target: Option<String>, apply: bool) -> Result<i32, String> {
                      tring init --apply codex | gemini | qwen | droid | cursor | copilot | crush\n  \
                                                    write config + sounds, install native hooks\n  \
                      tring init claude             print the snippet only\n  \
-                     tring init codex | aider | gemini | qwen | cursor | opencode | pi | droid | copilot | crush\n\n\
+                     tring init codex | aider | gemini | qwen | cursor | opencode | pi | droid | copilot | crush | windsurf | vscode\n\n\
                      Outputs available in config.toml: sound, notify, file, exec, osc, webhook, ntfy, serial.\n\
                      Stuck overlay dot? Run `tring clear` to remove recorded session state."
                 );
@@ -463,43 +469,14 @@ fn cmd_init(target: Option<String>, apply: bool) -> Result<i32, String> {
         }
         return Ok(0);
     }
+    if let Some(t) = parsed {
+        init::check_apply(t)?;
+    }
     for n in init::write_assets(true)? {
         println!("{n}");
     }
-    match target.as_deref().map(|s| s.to_ascii_lowercase()) {
-        Some(t) if t == "claude" || t == "claude-code" => {
-            println!("{}", init::apply_claude()?);
-        }
-        Some(t) if t == "opencode" => {
-            println!("{}", init::apply_opencode()?);
-        }
-        Some(t) if t == "pi" || t == "pi-coding-agent" || t == "pi-agent" => {
-            println!("{}", init::apply_pi()?);
-        }
-        Some(t) if t == "codex" || t == "codex-cli" || t == "openai" => {
-            println!("{}", init::apply_codex()?);
-        }
-        Some(t) if t == "gemini" || t == "gemini-cli" => {
-            println!("{}", init::apply_gemini()?);
-        }
-        Some(t) if t == "qwen" || t == "qwen-code" => {
-            println!("{}", init::apply_qwen()?);
-        }
-        Some(t) if t == "droid" || t == "factory" || t == "factory-droid" => {
-            println!("{}", init::apply_droid()?);
-        }
-        Some(t) if t == "cursor" || t == "cursor-agent" => {
-            println!("{}", init::apply_cursor()?);
-        }
-        Some(t) if t == "copilot" || t == "github-copilot" || t == "copilot-cli" => {
-            println!("{}", init::apply_copilot()?);
-        }
-        Some(t) if t == "crush" => {
-            println!("{}", init::apply_crush()?);
-        }
-        Some(t) => {
-            println!("{}", init::print_snippet(&t)?);
-        }
+    match parsed {
+        Some(t) => println!("{}", init::apply(t)?),
         None => {
             println!("\nConfig + sounds are ready. Now pick an agent:\n");
             println!("  tring init claude --apply");
@@ -602,7 +579,7 @@ fn emit(ev: Event, dry_run: bool, force: bool) -> Result<EmitOutcome, String> {
     // Debounce: a repeated identical state within the window is recorded (so the session's
     // timestamp stays fresh) but does not re-run rules. Wrapper/test/watch transitions pass force.
     if !dry_run && !force {
-        if let Some((prev_state, prev_ms)) = event::last_state(&ev.session) {
+        if let Some((prev_state, prev_ms)) = event::last_state(&ev.agent, &ev.session) {
             let elapsed = (event::now_millis() as u64).saturating_sub(prev_ms);
             if prev_state == ev.state && elapsed < cfg.general.debounce_ms {
                 event::record(&ev);

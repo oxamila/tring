@@ -80,6 +80,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `tring init --apply` now validates targets before writing anything: unknown targets and
+  manual-only targets (`aider`, `windsurf`, `vscode`) exit non-zero with an explanation, malformed
+  existing hook entries are reported instead of silently skipped, and hook detection only matches
+  actual `tring event`/`tring clear` commands. Existing configs are backed up once (the original
+  `.bak` is never overwritten), new files no longer claim a false backup, and agent config files
+  are written atomically.
+- Generated OpenCode and Pi plugins now serialize `tring` invocations per session so rapid event
+  transitions are delivered in order.
+- `webhook:` and `ntfy:` `User-Agent` headers now report the actual version instead of `tring/0.1`,
+  and the README explains that both outputs run synchronously with a 5 s timeout.
+- Session state is keyed by agent and a hash of the raw session id, so identical session ids across
+  agents and ids that collapse to the same sanitized filename no longer overwrite each other;
+  `tring clear` now filters by the parsed event's agent/session.
+- `tring uninstall` now removes a tring-generated `status.json` from the config directory and finds
+  `tring tray`/`tring overlay` processes even when their PID files are missing or stale, warning if
+  the process table cannot be scanned.
+- Quitting the Linux tray now shuts down the D-Bus service so the PID-file guard drops cleanly and
+  `tray.pid` is removed.
+- Help text and README wording now match actual behavior: `tring sounds` only writes missing
+  bundled chimes, known init targets include `windsurf` and `vscode`, and the Linux audio fallback
+  lists `ffplay`.
 - Windows tray reliability: the icon now uses a fixed notification-area GUID with `tray-icon`
   0.27 (so Windows remembers its show/hide preference), macOS saves the menu-bar position, and
   `tring tray` probes for the icon and re-registers it when Explorer was not ready at login or

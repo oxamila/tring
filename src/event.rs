@@ -85,8 +85,32 @@ fn sanitize(s: &str) -> String {
         .collect()
 }
 
-fn session_path(session: &str) -> PathBuf {
-    paths::sessions_dir().join(format!("{}.json", sanitize(session)))
+fn stable_hash(agent: &str, session: &str) -> u64 {
+    const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+    let mut hash = FNV_OFFSET;
+    for byte in agent
+        .bytes()
+        .chain(std::iter::once(0))
+        .chain(session.bytes())
+    {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    hash
+}
+
+fn session_filename(agent: &str, session: &str) -> String {
+    format!(
+        "ag-{}-s-{}-{:016x}.json",
+        sanitize(agent),
+        sanitize(session),
+        stable_hash(agent, session)
+    )
+}
+
+fn session_path(agent: &str, session: &str) -> PathBuf {
+    paths::sessions_dir().join(session_filename(agent, session))
 }
 
 /// Write via a per-process temp file + rename so concurrent readers never see partial JSON.
@@ -104,16 +128,27 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 pub fn record(ev: &Event) {
     let dir = paths::sessions_dir();
     let _ = fs::create_dir_all(&dir);
-    let path = session_path(&ev.session);
+    let path = session_path(&ev.agent, &ev.session);
     let Ok(body) = serde_json::to_string(ev) else {
         return;
     };
     let _ = write_atomic(&path, body.as_bytes());
+    // Best-effort cleanup of the pre-agent-keyed file for this exact session.
+    let legacy = dir.join(format!("{}.json", sanitize(&ev.session)));
+    if legacy != path {
+        if let Ok(text) = fs::read_to_string(&legacy) {
+            if let Ok(old) = serde_json::from_str::<Event>(&text) {
+                if old.agent == ev.agent && old.session == ev.session {
+                    let _ = fs::remove_file(&legacy);
+                }
+            }
+        }
+    }
 }
 
 /// State most recently recorded for a session and when (epoch ms). Used for debouncing.
-pub fn last_state(session: &str) -> Option<(State, u64)> {
-    let text = fs::read_to_string(session_path(session)).ok()?;
+pub fn last_state(agent: &str, session: &str) -> Option<(State, u64)> {
+    let text = fs::read_to_string(session_path(agent, session)).ok()?;
     let ev: Event = serde_json::from_str(&text).ok()?;
     Some((ev.state, ev.ts_ms))
 }
@@ -122,21 +157,6 @@ pub fn last_state(session: &str) -> Option<(State, u64)> {
 /// Filters are ANDed; with no filters every session is cleared.
 pub fn clear(agent: Option<&str>, session: Option<&str>) -> usize {
     let dir = paths::sessions_dir();
-    if let Some(session) = session {
-        let path = session_path(session);
-        if let Some(agent) = agent {
-            let Ok(text) = fs::read_to_string(&path) else {
-                return 0;
-            };
-            let Ok(ev) = serde_json::from_str::<Event>(&text) else {
-                return 0;
-            };
-            if ev.agent != agent {
-                return 0;
-            }
-        }
-        return usize::from(fs::remove_file(&path).is_ok());
-    }
     let Ok(rd) = fs::read_dir(&dir) else {
         return 0;
     };
@@ -146,14 +166,17 @@ pub fn clear(agent: Option<&str>, session: Option<&str>) -> usize {
         if path.extension().and_then(|e| e.to_str()) != Some("json") {
             continue;
         }
-        if let Some(agent) = agent {
+        if agent.is_some() || session.is_some() {
             let Ok(text) = fs::read_to_string(&path) else {
                 continue;
             };
-            let matches = serde_json::from_str::<Event>(&text)
-                .map(|ev| ev.agent == agent)
-                .unwrap_or(false);
-            if !matches {
+            let Ok(ev) = serde_json::from_str::<Event>(&text) else {
+                continue;
+            };
+            if agent.is_some_and(|agent| ev.agent != agent) {
+                continue;
+            }
+            if session.is_some_and(|session| ev.session != session) {
                 continue;
             }
         }
@@ -304,6 +327,24 @@ mod tests {
         assert!(cleaned.is_ascii());
         assert_eq!(sanitize(&"x".repeat(200)).len(), 80);
         assert_eq!(sanitize("ok-name_1.2"), "ok-name_1.2");
+    }
+
+    #[test]
+    fn session_filenames_include_agent_and_hash_raw_ids() {
+        assert_ne!(
+            session_filename("claude", "s1"),
+            session_filename("codex", "s1")
+        );
+        assert_ne!(
+            session_filename("claude", "a/b"),
+            session_filename("claude", "a_b")
+        );
+        let filename = session_filename("../agent with spaces", &"x".repeat(200));
+        assert!(!filename.contains('/'));
+        assert!(!filename.contains('\\'));
+        assert!(!filename.contains(' '));
+        assert!(filename.ends_with(".json"));
+        assert!(filename.len() < 255);
     }
 
     #[test]
