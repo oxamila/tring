@@ -398,22 +398,23 @@ fn hook_entry(cmd: String) -> Value {
     json!({ "hooks": [ { "type": "command", "command": cmd } ] })
 }
 
-fn ensure_event_entry(hooks: &mut Value, event: &str, entry: Value) {
-    let arr = hooks
+fn ensure_event_entry(hooks: &mut Value, event: &str, entry: Value) -> Result<(), String> {
+    let object = hooks
         .as_object_mut()
-        .unwrap()
-        .entry(event.to_string())
-        .or_insert_with(|| json!([]));
-    if let Some(list) = arr.as_array_mut() {
-        if list.iter().any(already_wired) {
-            return;
-        }
-        list.push(entry);
+        .ok_or_else(|| "existing `hooks` key is not an object".to_string())?;
+    let arr = object.entry(event.to_string()).or_insert_with(|| json!([]));
+    let list = arr
+        .as_array_mut()
+        .ok_or_else(|| format!("existing `{event}` hook entry is not an array"))?;
+    if list.iter().any(already_wired) {
+        return Ok(());
     }
+    list.push(entry);
+    Ok(())
 }
 
-fn ensure_hook(hooks: &mut Value, event: &str, cmd: String) {
-    ensure_event_entry(hooks, event, hook_entry(cmd));
+fn ensure_hook(hooks: &mut Value, event: &str, cmd: String) -> Result<(), String> {
+    ensure_event_entry(hooks, event, hook_entry(cmd))
 }
 
 fn read_json_object(path: &Path) -> Result<Value, String> {
@@ -465,7 +466,8 @@ fn apply_nested_hooks(path: &Path, events: &[(&str, String)]) -> Result<PathBuf,
         ));
     }
     for (event, cmd) in events {
-        ensure_hook(hooks, event, cmd.clone());
+        ensure_hook(hooks, event, cmd.clone())
+            .map_err(|e| format!("{e} in {}; not modifying it", path.display()))?;
     }
     write_json_with_backup(path, &root)
 }
@@ -495,7 +497,8 @@ fn apply_flat_hooks(
         } else {
             json!({ "command": cmd })
         };
-        ensure_event_entry(hooks, event, entry);
+        ensure_event_entry(hooks, event, entry)
+            .map_err(|e| format!("{e} in {}; not modifying it", path.display()))?;
     }
     write_json_with_backup(path, &root)
 }
@@ -1055,7 +1058,6 @@ pub fn apply_claude() -> Result<String, String> {
             path.display()
         ));
     }
-    backup(&path);
 
     let e = exe();
     let hooks = root
@@ -1064,35 +1066,38 @@ pub fn apply_claude() -> Result<String, String> {
         .entry("hooks".to_string())
         .or_insert_with(|| json!({}));
     if !hooks.is_object() {
-        return Err("existing `hooks` key is not an object; not modifying it".into());
+        return Err(format!(
+            "existing `hooks` key in {} is not an object; not modifying it",
+            path.display()
+        ));
     }
-    ensure_hook(
-        hooks,
-        "UserPromptSubmit",
-        format!("{e} event working --agent claude --from-stdin"),
-    );
-    ensure_hook(
-        hooks,
-        "Notification",
-        format!("{e} event waiting --agent claude --from-stdin"),
-    );
-    ensure_hook(
-        hooks,
-        "Stop",
-        format!("{e} event done --agent claude --from-stdin"),
-    );
-    ensure_hook(
-        hooks,
-        "StopFailure",
-        format!("{e} event error --agent claude --from-stdin"),
-    );
-    ensure_hook(
-        hooks,
-        "Interrupt",
-        format!("{e} event done --agent claude --from-stdin"),
-    );
-    ensure_hook(hooks, "SessionEnd", format!("{e} clear --from-stdin"));
-
+    for (event, cmd) in [
+        (
+            "UserPromptSubmit",
+            format!("{e} event working --agent claude --from-stdin"),
+        ),
+        (
+            "Notification",
+            format!("{e} event waiting --agent claude --from-stdin"),
+        ),
+        (
+            "Stop",
+            format!("{e} event done --agent claude --from-stdin"),
+        ),
+        (
+            "StopFailure",
+            format!("{e} event error --agent claude --from-stdin"),
+        ),
+        (
+            "Interrupt",
+            format!("{e} event done --agent claude --from-stdin"),
+        ),
+        ("SessionEnd", format!("{e} clear --from-stdin")),
+    ] {
+        ensure_hook(hooks, event, cmd)
+            .map_err(|err| format!("{err} in {}; not modifying it", path.display()))?;
+    }
+    backup(&path);
     let pretty = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?;
     fs::write(&path, pretty + "\n").map_err(|e| format!("write {}: {e}", path.display()))?;
     Ok(format!(
@@ -1181,19 +1186,19 @@ mod tests {
             json!({ "Stop": [ { "hooks": [ { "type": "command", "command": "other" } ] } ] });
         let working = "/bin/tring event working --from-stdin";
         let done = "/bin/tring event done --from-stdin";
-        ensure_hook(&mut hooks, "UserPromptSubmit", working.into());
-        ensure_hook(&mut hooks, "UserPromptSubmit", working.into());
+        ensure_hook(&mut hooks, "UserPromptSubmit", working.into()).unwrap();
+        ensure_hook(&mut hooks, "UserPromptSubmit", working.into()).unwrap();
         assert_eq!(hooks["UserPromptSubmit"].as_array().unwrap().len(), 1);
         assert_eq!(hooks["Stop"].as_array().unwrap().len(), 1);
-        ensure_hook(&mut hooks, "Stop", done.into());
+        ensure_hook(&mut hooks, "Stop", done.into()).unwrap();
         assert_eq!(hooks["Stop"].as_array().unwrap().len(), 2);
         // Once the event contains a tring hook, another attempt is a no-op.
-        ensure_hook(&mut hooks, "Stop", done.into());
+        ensure_hook(&mut hooks, "Stop", done.into()).unwrap();
         assert_eq!(hooks["Stop"].as_array().unwrap().len(), 2);
         // A user command that merely mentions "tring" must not suppress the real hook.
         let mut decoy =
             json!({ "Stop": [ { "hooks": [ { "type": "command", "command": "echo tring" } ] } ] });
-        ensure_hook(&mut decoy, "Stop", done.into());
+        ensure_hook(&mut decoy, "Stop", done.into()).unwrap();
         assert_eq!(decoy["Stop"].as_array().unwrap().len(), 2);
     }
 
@@ -1252,6 +1257,34 @@ mod tests {
         let err = apply_nested_hooks(&path, &[("Stop", "tring".into())]).unwrap_err();
         assert!(err.contains("not valid JSON"), "{err}");
         assert_eq!(fs::read_to_string(&path).unwrap(), "{not json");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn malformed_event_entry_is_reported_without_touching_files() {
+        let dir = temp_dir("malformed");
+        let nested = dir.join("hooks.json");
+        let original = r#"{"hooks":{"Stop":"not-an-array"}}"#;
+        fs::write(&nested, original).unwrap();
+        let err = apply_nested_hooks(&nested, &[("Stop", "tring event done --from-stdin".into())])
+            .unwrap_err();
+        assert!(err.contains("`Stop` hook entry is not an array"), "{err}");
+        assert_eq!(fs::read_to_string(&nested).unwrap(), original);
+        assert!(!dir.join("hooks.json.bak").exists());
+
+        let flat = dir.join("flat.json");
+        let original_flat = r#"{"version":1,"hooks":{"stop":{"command":"x"}}}"#;
+        fs::write(&flat, original_flat).unwrap();
+        let err = apply_flat_hooks(
+            &flat,
+            true,
+            false,
+            &[("stop", "tring event done --from-stdin".into())],
+        )
+        .unwrap_err();
+        assert!(err.contains("`stop` hook entry is not an array"), "{err}");
+        assert_eq!(fs::read_to_string(&flat).unwrap(), original_flat);
+        assert!(!dir.join("flat.json.bak").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 

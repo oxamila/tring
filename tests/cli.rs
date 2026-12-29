@@ -1218,6 +1218,34 @@ fn init_snippets_cover_agents_and_report_unknown_targets() {
 }
 
 #[test]
+fn init_claude_reports_malformed_hooks_without_backup() {
+    let d = sandbox("init-bad-hooks");
+    let settings = d.join("home").join(".claude").join("settings.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let original = r#"{"hooks":{"Stop":"not-an-array"}}"#;
+    fs::write(&settings, original).unwrap();
+    let out = home_tring(&d)
+        .args(["init", "claude", "--apply"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("`Stop` hook entry is not an array"), "{err}");
+    assert_eq!(fs::read_to_string(&settings).unwrap(), original);
+    assert!(!settings.with_file_name("settings.json.bak").exists());
+
+    let original = r#"{"hooks":"not-an-object"}"#;
+    fs::write(&settings, original).unwrap();
+    let out = home_tring(&d)
+        .args(["init", "claude", "--apply"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert_eq!(fs::read_to_string(&settings).unwrap(), original);
+    assert!(!settings.with_file_name("settings.json.bak").exists());
+}
+
+#[test]
 fn init_apply_rejects_unknown_and_manual_only_targets_without_writing() {
     let d = sandbox("init-apply-reject");
     let config_dir = d.join("config");
