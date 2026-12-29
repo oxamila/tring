@@ -7,7 +7,6 @@ description = "Coding-agent status indicator: one tiny binary that turns agent e
 license = "MIT"
 authors = ["oxamila"]
 repository = "https://github.com/oxamila/tring"
-homepage = "https://github.com/oxamila/tring"
 readme = "README.md"
 keywords = ["coding-agents", "notifications", "cli", "webhook", "serial"]
 categories = ["command-line-utilities", "development-tools"]
