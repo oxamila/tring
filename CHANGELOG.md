@@ -98,6 +98,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the process table cannot be scanned.
 - Quitting the Linux tray now shuts down the D-Bus service so the PID-file guard drops cleanly and
   `tray.pid` is removed.
+- Windows `tring tray` started at login now detaches its own console, so no terminal window stays
+  open and closing that window can no longer terminate the tray and remove its icon. A tray started
+  from an existing terminal keeps that terminal attached.
 - Help text and README wording now match actual behavior: `tring sounds` only writes missing
   bundled chimes, known init targets include `windsurf` and `vscode`, and the Linux audio fallback
   lists `ffplay`.
