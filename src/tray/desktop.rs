@@ -71,10 +71,42 @@ mod win {
         fn Shell_NotifyIconW(message: u32, data: *const NotifyIconDataW) -> i32;
     }
 
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn FreeConsole() -> i32;
+        fn GetConsoleProcessList(list: *mut u32, count: u32) -> u32;
+        fn GetConsoleWindow() -> *mut c_void;
+    }
+
     #[link(name = "user32")]
     extern "system" {
         fn RegisterWindowMessageW(name: *const u16) -> u32;
         fn PostMessageW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> i32;
+        fn ShowWindow(hwnd: *mut c_void, command: i32) -> i32;
+    }
+
+    fn owns_console(attached_processes: u32) -> bool {
+        attached_processes == 1
+    }
+
+    /// Detach the console created for a login-startup `tring tray` so no terminal window is left
+    /// behind (and closing that window cannot terminate the tray). A terminal shared with another
+    /// process, such as a shell running `tring tray` manually, is left alone.
+    pub fn detach_owned_console() {
+        let mut process = 0u32;
+        // SAFETY: the buffer holds one PID, and the return value is the total attached count.
+        let attached = unsafe { GetConsoleProcessList(&mut process, 1) };
+        if !owns_console(attached) {
+            return;
+        }
+        // SAFETY: both calls only act on this process's current console.
+        unsafe {
+            let window = GetConsoleWindow();
+            if !window.is_null() {
+                ShowWindow(window, 0); // SW_HIDE
+            }
+            FreeConsole();
+        }
     }
 
     fn wide(value: &str) -> Vec<u16> {
@@ -108,6 +140,18 @@ mod win {
             unsafe {
                 PostMessageW(hwnd, message, 0, 0);
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::owns_console;
+
+        #[test]
+        fn detaches_only_a_console_owned_by_this_process() {
+            assert!(owns_console(1));
+            assert!(!owns_console(0));
+            assert!(!owns_console(2));
         }
     }
 }
@@ -252,6 +296,8 @@ fn pump_win32_messages() {
 }
 
 pub fn run() -> Result<i32, String> {
+    #[cfg(windows)]
+    win::detach_owned_console();
     let platform = init_platform()?;
     pump_platform(&platform);
 

@@ -431,7 +431,8 @@ tring tray --uninstall-startup   # remove it
 ```
 
 This records `tring tray` in the user's login items: the `HKCU` Run key on Windows, a LaunchAgent
-in `~/Library/LaunchAgents` on macOS, or an XDG autostart `.desktop` entry on Linux/BSD. Normal
+in `~/Library/LaunchAgents` on macOS, or an XDG autostart `.desktop` entry on Linux/BSD. On Windows
+the login-started tray detaches its console so no terminal window stays open. Normal
 commands and event hooks never register startup entries. `tring doctor` reports the `tray` feature,
 backend and `start_at_login` state.
 
